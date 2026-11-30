@@ -52,6 +52,8 @@ describe("BackgroundModel", () => {
   it("discards the first frame and reports no motion for a still scene", () => {
     const model = new BackgroundModel();
     expect(model.update(toGray(dark.data, W, H)).skipped).toBe(true);
+    // The background is seeded from the median of the first few frames.
+    for (let i = 0; i < 6; i += 1) model.update(toGray(dark.data, W, H));
     const still = model.update(toGray(dark.data, W, H));
     expect(still.skipped).toBe(false);
     expect(still.mask.some((value) => value === 1)).toBe(false);
@@ -59,7 +61,7 @@ describe("BackgroundModel", () => {
 
   it("flags pixels that changed", () => {
     const model = new BackgroundModel();
-    model.update(toGray(dark.data, W, H));
+    for (let i = 0; i < 7; i += 1) model.update(toGray(dark.data, W, H));
     const moved = model.update(toGray(withSquare(20).data, W, H));
     expect(moved.skipped).toBe(false);
     expect(moved.mask.filter((value) => value === 1).length).toBeGreaterThan(30);
@@ -67,7 +69,7 @@ describe("BackgroundModel", () => {
 
   it("treats a global brightness jump as illumination, not motion", () => {
     const model = new BackgroundModel();
-    model.update(toGray(dark.data, W, H));
+    for (let i = 0; i < 7; i += 1) model.update(toGray(dark.data, W, H));
     const flash = model.update(toGray(frame(() => [200, 200, 200]).data, W, H));
     expect(flash.skipped).toBe(true);
     expect(flash.mask.every((value) => value === 0)).toBe(true);
@@ -146,8 +148,13 @@ describe("Tracker", () => {
   it("starts a new identity for an object far from the prediction", () => {
     const tracker = new Tracker();
     const first = tracker.update([blobAt(10)], 0, W, H);
+    // A region is confirmed over two frames before it earns an identity, so the
+    // far object appears on its second frame rather than stealing the first id.
     const second = tracker.update([blobAt(60)], 100, W, H);
-    expect(second[0].id).not.toBe(first[0].id);
+    expect(second.some((track) => track.id === first[0].id)).toBe(false);
+    const third = tracker.update([blobAt(60)], 200, W, H);
+    expect(third).toHaveLength(1);
+    expect(third[0].id).not.toBe(first[0].id);
   });
 
   it("drops a track after the miss budget", () => {
@@ -209,7 +216,8 @@ function trackAt(stepPxPerFrame: number): LocalFrame {
   const frames = Math.min(12, Math.floor((ROOM_W - 4 - 20) / stepPxPerFrame));
   const engine = new LocalVisionEngine({ minArea: 10 });
   let last = engine.analyse(room(null), 0);
-  for (let i = 1; i < 4; i += 1) last = engine.analyse(room(null), i * 100); // empty room first
+  // The background is seeded from a median of the first few frames.
+  for (let i = 1; i < 8; i += 1) last = engine.analyse(room(null), i * 100); // empty room first
   for (let i = 0; i < frames; i += 1) {
     last = engine.analyse(room(4 + i * stepPxPerFrame), (4 + i) * 100);
   }

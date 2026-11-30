@@ -106,11 +106,18 @@ export interface MotionFieldResult {
  */
 export class BackgroundModel {
   private mean: Float32Array | null = null;
+  /** Per-pixel variance of the background, so the threshold follows the noise
+   *  of each part of the sensor instead of one global constant. */
+  private variance: Float32Array | null = null;
   private previous: Uint8Array | null = null;
   private still: Uint16Array | null = null;
   private updates = 0;
-  /** Frames at the start of a capture where the model learns at full speed. */
-  private readonly warmupFrames = 6;
+  /** Frames a pixel stays exempt from learning after it was last foreground. */
+  private protect: Uint8Array | null = null;
+  private readonly protectFrames = 20;
+  /** Frames collected before the background is seeded (see `update`). */
+  private bootstrap: Uint8Array[] = [];
+  private readonly bootstrapFrames = 6;
 
   constructor(
     private readonly alpha = 0.06,
@@ -123,18 +130,56 @@ export class BackgroundModel {
 
   reset(): void {
     this.mean = null;
+    this.variance = null;
     this.previous = null;
     this.still = null;
     this.updates = 0;
+    this.protect = null;
+    this.bootstrap = [];
   }
 
-  /** Returns the motion mask, or an empty result when the frame was discarded. */
-  update(gray: Uint8Array): MotionFieldResult {
-    if (!this.mean || this.mean.length !== gray.length) {
-      this.mean = Float32Array.from(gray);
-      this.previous = Uint8Array.from(gray);
-      this.still = new Uint16Array(gray.length);
+  /** Returns the motion mask, or an empty result when the frame was discarded.
+   *
+   * Pixels that were foreground are held out of the background for a moment
+   * (see `protect`): without that, a person who moves slowly, or who stops,
+   * dissolves into the scene within a couple of seconds, the track dies and
+   * the next frame mints a new identity.
+   */
+  update(gray: Uint8Array, width = 0, height = 0): MotionFieldResult {
+    if (this.mean && this.mean.length !== gray.length) this.reset();
+    if (width > 0 && height > 0 && width * height !== gray.length) this.reset();
+    if (!this.mean) {
+      if (this.bootstrap.length === 0) {
+        this.variance = new Float32Array(gray.length).fill(36);
+        this.still = new Uint16Array(gray.length);
+        this.protect = new Uint8Array(gray.length);
+      }
+      // Seed the background from the median of a few frames, not from one.
+      // A single frame bakes whoever is already in view into the background,
+      // and their silhouette then reads as "no motion" for the rest of the
+      // session — which is why a face filling the frame produced no objects.
+      this.bootstrap.push(Uint8Array.from(gray));
+      if (this.bootstrap.length < this.bootstrapFrames) {
+        this.previous = Uint8Array.from(gray);
+        return {
+          mask: new Uint8Array(gray.length),
+          difference: new Uint8Array(gray.length),
+          changeLevel: 0,
+          skipped: true,
+        };
+      }
+      const mean = new Float32Array(gray.length);
+      const frames = this.bootstrap;
+      const values = new Array<number>(frames.length);
+      for (let i = 0; i < gray.length; i += 1) {
+        for (let f = 0; f < frames.length; f += 1) values[f] = frames[f][i];
+        values.sort((a, b) => a - b);
+        mean[i] = values[values.length >> 1];
+      }
+      this.mean = mean;
+      this.bootstrap = [];
       this.updates = 1;
+      this.previous = Uint8Array.from(gray);
       return {
         mask: new Uint8Array(gray.length),
         difference: new Uint8Array(gray.length),
@@ -143,34 +188,78 @@ export class BackgroundModel {
       };
     }
     const mean = this.mean;
+    const variance = this.variance as Float32Array;
     const previous = this.previous as Uint8Array;
     const still = this.still as Uint16Array;
     this.updates += 1;
-    // The very first frames seed the background, so anything already in view
-    // is baked into it. Learning them quickly stops that object becoming a
-    // permanent hole at its original position (which splits it in two when it
-    // moves away).
-    const alpha = this.updates <= this.warmupFrames ? 0.5 : this.alpha;
+    const alpha = this.alpha;
     const mask = new Uint8Array(gray.length);
     const difference = new Uint8Array(gray.length);
     let changed = 0;
     let totalDelta = 0;
-    // A fixed 8-bit threshold is stable across webcams; the guard below handles
-    // the one case where a fixed threshold is wrong (a global brightness jump).
-    const threshold = 18;
+    // Pixels that were foreground a moment ago are not background yet. Keying
+    // this to the mask itself (rather than to the tracked boxes) means a torso
+    // that is temporarily reported as its own fragment still cannot be learned
+    // into the scene while the object is in view.
+    const protect = this.protect as Uint8Array;
+
+    // A webcam re-exposes continuously, so a lamp, a window or someone leaning
+    // in can shift the whole frame at once. Comparing against the background
+    // scaled by that same shift keeps a global brightness change from being
+    // reported as an object covering half the view.
+    let sumGray = 0;
+    let sumMean = 0;
+    let sampled = 0;
+    for (let i = 0; i < gray.length; i += 7) {
+      // Only pixels that look like background may vote on the gain: a moving
+      // object or a clipped highlight would otherwise bias the estimate, and a
+      // biased gain turns an exposure step into motion over the whole frame.
+      if (mean[i] < 8 || mean[i] > 235) continue;
+      if (Math.abs(gray[i] - mean[i]) > 25) continue;
+      sumGray += gray[i];
+      sumMean += mean[i];
+      sampled += 1;
+    }
+    const gain =
+      sumMean > 1 && sampled > 40
+        ? Math.min(1.5, Math.max(0.6, sumGray / sumMean))
+        : 1;
+
     for (let i = 0; i < gray.length; i += 1) {
-      const delta = Math.abs(gray[i] - mean[i]);
+      const predicted = mean[i] * gain;
+      // A clipped highlight has no usable value: a brighter exposure cannot
+      // raise 252 any further, so the model would read a window or lamp as
+      // motion on every wobble and drag it into the objects.
+      if (mean[i] >= 240) continue;
+      const delta = Math.abs(gray[i] - predicted);
       totalDelta += delta;
+      const sigma = Math.sqrt(variance[i]) * gain;
+      // Per-pixel noise decides the threshold: a dark, grainy corner needs a
+      // wider band than a clean, evenly lit wall, and a dark face against a
+      // dark room must still clear it.
+      const threshold = Math.max(9, 3.2 * sigma);
+      // Frame-to-frame change, corrected for the same exposure gain. A person
+      // who is already in view when the background is seeded matches that
+      // background, so their interior never shows up as a difference — but
+      // their edges move, and this is what keeps them an object.
+      const moved = Math.abs(gray[i] - previous[i] * gain) > Math.max(10, 3.2 * sigma);
+      if (moved) difference[i] = 1;
       if (delta > threshold) {
         mask[i] = 1;
         changed += 1;
+      } else if (!protect[i]) {
+        // Learn this pixel: running mean and variance of the background.
+        mean[i] += alpha * (gray[i] - mean[i]);
+        variance[i] = Math.max(4, variance[i] + alpha * (delta * delta - variance[i]));
       }
-      if (Math.abs(gray[i] - previous[i]) > 14) difference[i] = 1;
     }
     const ratio = changed / Math.max(1, gray.length);
     const changeLevel = totalDelta / Math.max(1, gray.length);
-    if (ratio > this.resetRatio) {
+    if (ratio > 0.8) {
+      // Beyond what a gain can explain (a lens wipe, the light switching off):
+      // re-seed instead of reporting the change as objects.
       mean.set(gray);
+      variance.fill(36);
       this.previous = Uint8Array.from(gray);
       still.fill(0);
       return { mask: new Uint8Array(gray.length), difference, changeLevel, skipped: true };
@@ -178,10 +267,16 @@ export class BackgroundModel {
     for (let i = 0; i < gray.length; i += 1) {
       if (!mask[i]) {
         still[i] = 0;
-        mean[i] += (gray[i] - mean[i]) * alpha;
         continue;
       }
       if (difference[i]) {
+        still[i] = 0;
+        continue;
+      }
+      // Something that is followed as an object is not a ghost, however long
+      // it holds still: learning it here would erase a person who stops to
+      // look at the camera and bring them back as a brand new identity.
+      if (protect[i]) {
         still[i] = 0;
         continue;
       }
@@ -190,7 +285,12 @@ export class BackgroundModel {
         continue;
       }
       // Static but different from the background for long enough: a ghost.
-      mean[i] += (gray[i] - mean[i]) * 0.2;
+      mean[i] += (gray[i] - mean[i]) * 0.25;
+      variance[i] = Math.max(4, variance[i] * 0.9);
+    }
+    for (let i = 0; i < gray.length; i += 1) {
+      if (mask[i]) protect[i] = this.protectFrames;
+      else if (protect[i] > 0) protect[i] -= 1;
     }
     this.previous = Uint8Array.from(gray);
     return { mask, difference, changeLevel, skipped: false };
@@ -519,19 +619,43 @@ interface TrackState {
 export class Tracker {
   private tracks: TrackState[] = [];
   private nextId = 1;
+  /** Coarse cells that held an object in the previous frame. A region has to
+   *  survive one frame before it earns an identity, which stops a flickering
+   *  highlight or a one-frame artefact from creating a new track. */
+  private cells = new Set<number>();
+  /** Most new identities one frame may create. */
+  private readonly maxNewPerFrame = 3;
 
   constructor(
-    private readonly maxMisses = 8,
+    private readonly maxMisses = 25,
     private readonly smoothing = 0.35,
   ) {}
 
   reset(): void {
     this.tracks = [];
     this.nextId = 1;
+    this.cells.clear();
   }
 
   get count(): number {
     return this.tracks.length;
+  }
+
+  /** Tracks matched in the current frame. */
+  get live(): TrackState[] {
+    return this.tracks.filter((track) => track.misses === 0);
+  }
+
+  /** Whether a region is the object a track (live or recently live) follows. */
+  covers(blob: Blob): boolean {
+    return this.tracks.some((track) => {
+      const x1 = Math.max(blob.x, track.box[0]);
+      const y1 = Math.max(blob.y, track.box[1]);
+      const x2 = Math.min(blob.x + blob.width, track.box[0] + track.box[2]);
+      const y2 = Math.min(blob.y + blob.height, track.box[1] + track.box[3]);
+      if (x2 <= x1 || y2 <= y1) return false;
+      return (x2 - x1) * (y2 - y1) > 0.35 * Math.max(1, blob.area);
+    });
   }
 
   /** Advance one frame; `timeMs` must increase monotonically. */
@@ -604,8 +728,38 @@ export class Tracker {
       track.lastSeen = timeMs;
       if (colours[bestIndex]) track.colour = colours[bestIndex];
     }
+    // Only regions that occupied the same cell last frame become objects, and
+    // no more than a few at a time.
+    const cellSize = 32;
+    const cellOf = (blob: Blob) =>
+      Math.floor(blob.cy / cellSize) * 1000 + Math.floor(blob.cx / cellSize);
+    const nextCells = new Set<number>();
+    for (const blob of blobs) {
+      for (let cy = blob.y; cy < blob.y + blob.height; cy += cellSize) {
+        for (let cx = blob.x; cx < blob.x + blob.width; cx += cellSize) {
+          nextCells.add(Math.floor(cy / cellSize) * 1000 + Math.floor(cx / cellSize));
+        }
+      }
+    }
+    let created = 0;
     for (const index of unmatched) {
       const blob = blobs[index];
+      if (created >= this.maxNewPerFrame) break;
+      // The first frame of a capture has no history to confirm against.
+      if (this.cells.size > 0 && !this.cells.has(cellOf(blob))) continue;
+      // A fragment sitting on an object that is already followed is part of
+      // that object, not a second one: a person moving fast can shed a piece
+      // of their silhouette, and it must not become a new identity.
+      const sitsOnTrack = this.tracks.some((track) => {
+        const x1 = Math.max(blob.x, track.box[0]);
+        const y1 = Math.max(blob.y, track.box[1]);
+        const x2 = Math.min(blob.x + blob.width, track.box[0] + track.box[2]);
+        const y2 = Math.min(blob.y + blob.height, track.box[1] + track.box[3]);
+        if (x2 <= x1 || y2 <= y1) return false;
+        return (x2 - x1) * (y2 - y1) > 0.25 * Math.max(1, blob.area);
+      });
+      if (sitsOnTrack) continue;
+      created += 1;
       const track: TrackState = {
         id: this.nextId++,
         box: [blob.x, blob.y, blob.width, blob.height],
@@ -624,8 +778,30 @@ export class Tracker {
       };
       this.tracks.push(track);
     }
+    this.cells = nextCells;
     this.tracks = this.tracks.filter((track) => track.misses <= this.maxMisses);
-    return this.tracks.filter((track) => track.misses === 0);
+    // Two identities on the same region are one object: keep the older one.
+    const live = this.tracks.filter((track) => track.misses === 0);
+    const kept: TrackState[] = [];
+    for (const track of live.sort((a, b) => b.frames - a.frames)) {
+      const overlaps = kept.some((other) => {
+        const x1 = Math.max(track.box[0], other.box[0]);
+        const y1 = Math.max(track.box[1], other.box[1]);
+        const x2 = Math.min(track.box[0] + track.box[2], other.box[0] + other.box[2]);
+        const y2 = Math.min(track.box[1] + track.box[3], other.box[1] + other.box[3]);
+        if (x2 <= x1 || y2 <= y1) return false;
+        const intersection = (x2 - x1) * (y2 - y1);
+        const smaller = Math.min(track.box[2] * track.box[3], other.box[2] * other.box[3]);
+        return intersection > 0.55 * Math.max(1, smaller);
+      });
+      if (!overlaps) kept.push(track);
+    }
+    // A single noisy frame is not an object disappearing: report a track for a
+    // couple of misses at its last measured box so the view does not blink.
+    const held = this.tracks.filter(
+      (track) => track.misses > 0 && track.misses <= 2 && track.frames >= 3,
+    );
+    return [...kept, ...held].sort((a, b) => a.id - b.id);
   }
 
   /** Record a fused score and return its display-only smoothed value. */
@@ -692,6 +868,7 @@ export class LocalVisionEngine {
   private readonly minArea: number;
   private readonly dilateRadius: number;
   private lastFrame: LocalFrame | null = null;
+  /** Boxes followed in the previous frame, protected from background learning. */
 
   constructor(options: EngineOptions = {}) {
     // 0 means "scale with the frame": a fixed 12-pixel floor made camera noise
@@ -713,7 +890,7 @@ export class LocalVisionEngine {
     const started = performance.now();
     const { width, height, data } = image;
     const gray = toGray(data, width, height);
-    const { mask, difference, changeLevel, skipped } = this.background.update(gray);
+    const { mask, difference, changeLevel, skipped } = this.background.update(gray, width, height);
     if (skipped) {
       const frame: LocalFrame = {
         frameWidth: width,
@@ -738,11 +915,17 @@ export class LocalVisionEngine {
     const blobs = detectBlobs(closed, width, height, minArea)
       // A region covering half the view is an exposure change or a lens wipe,
       // not an object; a sliver is noise. Neither should become a track.
-      .filter((blob) => blob.area <= frameArea * 0.5 && blob.width >= 4 && blob.height >= 4)
+      .filter((blob) => blob.area <= frameArea * 0.8 && blob.width >= 4 && blob.height >= 4)
       // The patch an object has just left is still in the background mask but
       // nothing is moving there. Requiring changed pixels inside the region is
       // what separates a real object from its own ghost.
-      .filter((blob) => changedInBlob(difference, width, blob) >= Math.max(4, blob.area * 0.01))
+      // …but an object that stops moving is still an object: while a live
+      // track covers it, the region is kept without any motion inside.
+      .filter(
+        (blob) =>
+          changedInBlob(difference, width, blob) >= Math.max(4, blob.area * 0.01) ||
+          this.tracker.covers(blob),
+      )
       .sort((a, b) => b.area - a.area)
       .slice(0, MAX_TRACKS_PER_FRAME);
     const objects = mergeFragments(blobs);

@@ -24,7 +24,7 @@ type Phase = "idle" | "starting" | "live" | "error";
 const TARGET_FPS = 10;
 /** Analysis width: small enough to stay a few milliseconds per frame, wide
  *  enough to resolve a person across a room. */
-const ANALYSIS_WIDTH = 320;
+const ANALYSIS_WIDTH = 400;
 
 const LEVEL_HEX: Record<Level, string> = {
   Normal: "#4fe3ff",
@@ -254,18 +254,20 @@ export function LocalLiveCapture({
           context.lineWidth = 2 * scale;
           context.stroke();
         }
-        const label = `T${String(track.id).padStart(2, "0")} · ${track.colour} · ${
+        // Compact tag: an identity, a verdict and the score. The colour name is
+        // in the object card below; repeating it on the video covered the view.
+        const label = `T${String(track.id).padStart(2, "0")} ${
           track.level === "Irregular" ? "IRR" : track.level === "Suspicious" ? "SUS" : "NRM"
-        } · ${track.score.toFixed(2)}`;
-        context.font = `600 ${Math.round(12 * scale)}px "JetBrains Mono", ui-monospace, monospace`;
+        } ${track.score.toFixed(2)}`;
+        context.font = `600 ${Math.round(10 * scale)}px "JetBrains Mono", ui-monospace, monospace`;
         const textWidth = context.measureText(label).width;
-        const pad = 5 * scale;
-        const labelHeight = 18 * scale;
-        const labelY = Math.max(0, y - labelHeight - 2 * scale);
-        context.fillStyle = "rgba(4, 5, 8, 0.82)";
-        context.fillRect(x - scale, labelY, textWidth + pad * 2, labelHeight);
+        const pad = 4 * scale;
+        const labelHeight = 15 * scale;
+        const labelY = Math.max(0, y - labelHeight - scale);
+        context.fillStyle = "rgba(4, 5, 8, 0.8)";
+        context.fillRect(x, labelY, textWidth + pad * 2, labelHeight);
         context.fillStyle = colour;
-        context.fillText(label, x + pad - scale, labelY + labelHeight - 5 * scale);
+        context.fillText(label, x + pad, labelY + labelHeight - 4 * scale);
       }
     },
     [],

@@ -16,7 +16,7 @@ export function LocalVisionPage() {
       <PageHeader
         eyebrow="Live Vision · in-browser engine"
         title="Live camera, measured on this device"
-        lede="Frames are read from your webcam into a canvas, measured here in the browser and drawn straight back. No frame is uploaded and nothing is saved, so this works on the GitHub Pages link with no server behind it."
+        lede="Frames are read from your webcam into a canvas, measured here in the browser and drawn straight back. No frame is uploaded; “Stop & save” stores the run in this browser, so this works on the GitHub Pages link with no server behind it."
         aside={
           <StatusPill tone="ok" dot>
             LOCAL ENGINE
