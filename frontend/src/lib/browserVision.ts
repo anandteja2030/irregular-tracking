@@ -588,6 +588,21 @@ export function levelForZScore(z: number): Level {
   return "Normal";
 }
 
+/** Level with hysteresis: a verdict only changes once the score clears the
+ *  boundary by a margin, so a reading that sits on a threshold does not make
+ *  the colour flicker between Normal and Suspicious every frame. */
+export function levelWithHysteresis(z: number, previous: Level | null): Level {
+  const raw = levelForZScore(z);
+  if (!previous || raw === previous) return raw;
+  const margin = 0.45;
+  if (previous === "Normal") return z >= 1.8 + margin ? raw : previous;
+  if (previous === "Suspicious") {
+    if (z >= 3 + margin) return "Irregular";
+    return z <= 1.8 - margin ? "Normal" : previous;
+  }
+  return z <= 3 - margin ? levelForZScore(z) : previous;
+}
+
 /** Map a z-score onto 0–1 with a logistic centred just below "suspicious". */
 export function scoreForZScore(z: number): number {
   const value = 1 / (1 + Math.exp(-(z - 2.1)));
@@ -611,6 +626,8 @@ interface TrackState {
   lastSeen: number;
   /** Raw blob area of the last match, used to reject size-incompatible jumps. */
   area: number;
+  /** Verdict last reported, kept so the colour does not flicker. */
+  level: Level | null;
 }
 
 /**
@@ -726,17 +743,37 @@ export class Tracker {
       // changes by several pixels from frame to frame as the segmentation
       // breathes, and drawing that directly is what looks like a clumsy,
       // twitching box. Speed still comes from the unfiltered measurements.
-      const blend = track.frames <= 1 ? 1 : 0.4;
+      const blend = track.frames <= 1 ? 1 : 0.32;
+      // Background subtraction also keeps the ground the object has just
+      // crossed, so its box stretches backwards along the path. Clip the blob
+      // to where the object can plausibly be now: a box that hugs the person
+      // instead of the trail is the difference between "clean" and "clumsy".
+      const marginX = track.box[2] * 0.3 + 6;
+      const marginY = track.box[3] * 0.3 + 6;
+      const allowedX0 = track.box[0] - marginX;
+      const allowedY0 = track.box[1] - marginY;
+      const allowedX1 = track.box[0] + track.box[2] + marginX;
+      const allowedY1 = track.box[1] + track.box[3] + marginY;
+      const tightX0 = Math.max(blob.x, allowedX0);
+      const tightY0 = Math.max(blob.y, allowedY0);
+      const tightX1 = Math.min(blob.x + blob.width, allowedX1);
+      const tightY1 = Math.min(blob.y + blob.height, allowedY1);
+      const tightW = Math.max(1, tightX1 - tightX0);
+      const tightH = Math.max(1, tightY1 - tightY0);
+      const target =
+        tightW * tightH >= 0.55 * blob.width * blob.height
+          ? [tightX0, tightY0, tightW, tightH]
+          : [blob.x, blob.y, blob.width, blob.height];
       track.centroid = [
         track.centroid[0] + (blob.cx - track.centroid[0]) * blend,
         track.centroid[1] + (blob.cy - track.centroid[1]) * blend,
       ];
       track.motion = [motion[0], motion[1]];
       track.box = [
-        track.box[0] + (blob.x - track.box[0]) * blend,
-        track.box[1] + (blob.y - track.box[1]) * blend,
-        track.box[2] + (blob.width - track.box[2]) * blend,
-        track.box[3] + (blob.height - track.box[3]) * blend,
+        track.box[0] + (target[0] - track.box[0]) * blend,
+        track.box[1] + (target[1] - track.box[1]) * blend,
+        track.box[2] + (target[2] - track.box[2]) * blend * 0.8,
+        track.box[3] + (target[3] - track.box[3]) * blend * 0.8,
       ];
       track.area = blob.area;
       track.trail = [...track.trail, track.centroid].slice(-24);
@@ -789,6 +826,7 @@ export class Tracker {
         frames: 1,
         misses: 0,
         scoreSmoothed: 0,
+        level: null,
         colour: colours[index] ?? "grey",
         lastSeen: timeMs,
         area: blob.area,
@@ -961,6 +999,8 @@ export class LocalVisionEngine {
       const z = this.baseline.zScore(state.speed);
       const score = scoreForZScore(z);
       const smoothed = this.tracker.smooth(state, score);
+      const level = levelWithHysteresis(Z_FROM_SCORE(smoothed), state.level);
+      state.level = level;
       this.baseline.observe(state.speed, state.frames);
       return {
         id: state.id,
@@ -969,7 +1009,7 @@ export class LocalVisionEngine {
         trail: state.trail,
         speedPxS: state.speed,
         directionDeg: state.direction,
-        level: levelForZScore(z),
+        level,
         score,
         scoreSmoothed: smoothed,
         levelStability: levelForZScore(Z_FROM_SCORE(smoothed)),

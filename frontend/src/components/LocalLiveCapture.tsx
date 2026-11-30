@@ -222,13 +222,15 @@ export function LocalLiveCapture({
       if (!shown) continue;
       const colour = LEVEL_HEX[track.level];
       const { x, y, w, h } = shown;
-      if (track.trail.length > 1) {
+      // A short trail, and none at all when the object is nearly still: a long
+      // tail behind a slow walk reads as clutter over the video.
+      if (track.trail.length > 1 && track.speedPxS > 3) {
         context.save();
         context.strokeStyle = colour;
         context.globalAlpha = 0.5;
         context.lineWidth = Math.max(1.5, 1.6 * scale);
         context.beginPath();
-        track.trail.forEach((trailPoint, index) => {
+        track.trail.slice(-12).forEach((trailPoint, index) => {
           const tx = trailPoint[0] * overlayScaleRef.current.kx;
           const ty = trailPoint[1] * overlayScaleRef.current.ky;
           if (index === 0) context.moveTo(tx, ty);
