@@ -180,4 +180,33 @@ describe("webcam-like scene", () => {
     // not.
     expect(lost).toBeLessThanOrEqual(12);
   });
+
+  it("moves the box smoothly and keeps its size steady", () => {
+    const engine = new LocalVisionEngine();
+    const ids = new Set<number>();
+    const xs: number[] = [];
+    const widths: number[] = [];
+
+    for (let index = 0; index < 200; index += 1) {
+      const personX = 150 + Math.sin(index * 0.05) * 40;
+      const result = engine.analyse(webcamFrame(index, personX), index * 100);
+      const confirmed = result.tracks.filter((track) => track.frames >= CONFIRMED_FRAMES);
+      for (const track of confirmed) {
+        ids.add(track.id);
+        xs.push(track.box[0]);
+        widths.push(track.box[2]);
+      }
+    }
+
+    expect(ids.size).toBe(1);
+    const steps = xs.slice(1).map((x, i) => Math.abs(x - xs[i]));
+    const widthSteps = widths.slice(1).map((w, i) => Math.abs(w - widths[i]));
+    const mean = (values: number[]) => values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
+    // A filtered box slides a pixel or two per analysis frame instead of
+    // snapping to the segmentation, and stops resizing on noise.
+    expect(Math.max(...steps)).toBeLessThanOrEqual(10);
+    expect(mean(steps)).toBeLessThan(2.5);
+    expect(mean(widthSteps)).toBeLessThan(2);
+    expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(40);
+  });
 });

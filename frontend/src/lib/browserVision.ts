@@ -301,6 +301,39 @@ export class BackgroundModel {
   }
 }
 
+/** Bounding box of the pixels inside `blob` that changed since the last frame.
+ *
+ * Background subtraction keeps the ground an object has walked over, so the
+ * region grows a tail behind it. The changed pixels sit on the object itself,
+ * so their bounds hug it instead — and when the object holds still there are
+ * none, which is what keeps the drawn box from breathing. */
+export function changedBounds(
+  difference: Uint8Array,
+  width: number,
+  blob: Blob,
+): [number, number, number, number] | null {
+  const height = Math.floor(difference.length / width);
+  const x1 = Math.min(width - 1, blob.x + blob.width);
+  const y1 = Math.min(height - 1, blob.y + blob.height);
+  let minX = width;
+  let minY = height;
+  let maxX = -1;
+  let maxY = -1;
+  let count = 0;
+  for (let y = Math.max(0, blob.y); y <= y1; y += 1) {
+    for (let x = Math.max(0, blob.x); x <= x1; x += 1) {
+      if (!difference[y * width + x]) continue;
+      count += 1;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+  }
+  if (count < Math.max(24, blob.area * 0.04) || maxX < 0) return null;
+  return [minX, minY, maxX - minX + 1, maxY - minY + 1];
+}
+
 /** Pixels inside a blob's box that changed since the previous frame. */
 export function changedInBlob(
   difference: Uint8Array,
@@ -687,6 +720,7 @@ export class Tracker {
     height: number,
     colours: string[] = [],
     leading: [number, number][] = [],
+    displayBoxes: ([number, number, number, number] | null)[] = [],
   ): TrackState[] {
     // The gate has to cover one frame of plausible motion, not a quarter of
     // the view: too wide and an identity can teleport onto any nearby region,
@@ -743,38 +777,36 @@ export class Tracker {
       // changes by several pixels from frame to frame as the segmentation
       // breathes, and drawing that directly is what looks like a clumsy,
       // twitching box. Speed still comes from the unfiltered measurements.
-      const blend = track.frames <= 1 ? 1 : 0.32;
-      // Background subtraction also keeps the ground the object has just
-      // crossed, so its box stretches backwards along the path. Clip the blob
-      // to where the object can plausibly be now: a box that hugs the person
-      // instead of the trail is the difference between "clean" and "clumsy".
-      const marginX = track.box[2] * 0.3 + 6;
-      const marginY = track.box[3] * 0.3 + 6;
-      const allowedX0 = track.box[0] - marginX;
-      const allowedY0 = track.box[1] - marginY;
-      const allowedX1 = track.box[0] + track.box[2] + marginX;
-      const allowedY1 = track.box[1] + track.box[3] + marginY;
-      const tightX0 = Math.max(blob.x, allowedX0);
-      const tightY0 = Math.max(blob.y, allowedY0);
-      const tightX1 = Math.min(blob.x + blob.width, allowedX1);
-      const tightY1 = Math.min(blob.y + blob.height, allowedY1);
-      const tightW = Math.max(1, tightX1 - tightX0);
-      const tightH = Math.max(1, tightY1 - tightY0);
-      const target =
-        tightW * tightH >= 0.55 * blob.width * blob.height
-          ? [tightX0, tightY0, tightW, tightH]
-          : [blob.x, blob.y, blob.width, blob.height];
+      const blend = track.frames <= 1 ? 1 : 0.35;
       track.centroid = [
         track.centroid[0] + (blob.cx - track.centroid[0]) * blend,
         track.centroid[1] + (blob.cy - track.centroid[1]) * blend,
       ];
       track.motion = [motion[0], motion[1]];
-      track.box = [
-        track.box[0] + (target[0] - track.box[0]) * blend,
-        track.box[1] + (target[1] - track.box[1]) * blend,
-        track.box[2] + (target[2] - track.box[2]) * blend * 0.8,
-        track.box[3] + (target[3] - track.box[3]) * blend * 0.8,
-      ];
+      // Ease toward the box measured on the changed pixels, which hugs the
+      // object instead of its trail. When nothing changed (a still object)
+      // there is no measurement and the box simply holds where it is.
+      const target = displayBoxes[bestIndex] ?? null;
+      if (target) {
+        // Size is filtered harder than position and ignores sub-pixel wobble:
+        // a box that keeps resizing by a pixel or two is what makes the
+        // outline look like it is breathing.
+        const sizeBlend = blend * 0.55;
+        const width =
+          Math.abs(target[2] - track.box[2]) < 2
+            ? track.box[2]
+            : track.box[2] + (target[2] - track.box[2]) * sizeBlend;
+        const height =
+          Math.abs(target[3] - track.box[3]) < 2
+            ? track.box[3]
+            : track.box[3] + (target[3] - track.box[3]) * sizeBlend;
+        track.box = [
+          track.box[0] + (target[0] - track.box[0]) * blend,
+          track.box[1] + (target[1] - track.box[1]) * blend,
+          width,
+          height,
+        ];
+      }
       track.area = blob.area;
       track.trail = [...track.trail, track.centroid].slice(-24);
       track.frames += 1;
@@ -986,6 +1018,21 @@ export class LocalVisionEngine {
     const objects = mergeFragments(blobs);
     const colours = objects.map((blob) => dominantColour(data, mask, width, blob));
     const leading = objects.map((blob) => motionCentroid(difference, width, blob));
+    // A box measured on the changed pixels, expanded by a small margin so the
+    // outline is not tight against the object's edge.
+    const displayBoxes = objects.map((blob) => {
+      const bounds = changedBounds(difference, width, blob);
+      if (!bounds) return null;
+      const pad = 3;
+      const x = Math.max(0, bounds[0] - pad);
+      const y = Math.max(0, bounds[1] - pad);
+      return [
+        x,
+        y,
+        Math.min(width - x, bounds[2] + pad * 2),
+        Math.min(height - y, bounds[3] + pad * 2),
+      ] as [number, number, number, number];
+    });
     const tracked = this.tracker.update(
       objects,
       timeMs,
@@ -993,6 +1040,7 @@ export class LocalVisionEngine {
       height,
       colours,
       leading.map((point, index) => point ?? [objects[index].cx, objects[index].cy]),
+      displayBoxes,
     );
 
     const tracks: LocalTrack[] = tracked.map((state) => {
