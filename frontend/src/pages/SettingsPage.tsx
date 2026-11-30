@@ -1103,10 +1103,8 @@ export function SettingsPage() {
                 <p>
                   Factory reset complete. Removed{" "}
                   {countLabel(purged.sessions, "session")} ·{" "}
-                  {countLabel(purged.events, "observation")} ·{" "}
-                  {countLabel(purged.tracks, "track summary", "track summaries")} ·{" "}
-                  {countLabel(purged.points, "trajectory point")} ·{" "}
-                  {countLabel(purged.calibration, "calibration snapshot")} ·{" "}
+                  {countLabel(purged.points, "observation")} across{" "}
+                  {countLabel(purged.tracks, "track", "tracks")} ·{" "}
                   {countLabel(purged.labels, "label")} ·{" "}
                   {countLabel(purged.artifacts, "retained artifact set")} ·{" "}
                   {countLabel(purged.uploads, "upload")}.{" "}
