@@ -631,7 +631,7 @@ export class Tracker {
   private readonly maxNewPerFrame = 3;
 
   constructor(
-    private readonly maxMisses = 25,
+    private readonly maxMisses = 45,
     private readonly smoothing = 0.35,
   ) {}
 
@@ -803,7 +803,7 @@ export class Tracker {
     // A single noisy frame is not an object disappearing: report a track for a
     // couple of misses at its last measured box so the view does not blink.
     const held = this.tracks.filter(
-      (track) => track.misses > 0 && track.misses <= 2 && track.frames >= 3,
+      (track) => track.misses > 0 && track.misses <= 3 && track.frames >= 3,
     );
     return [...kept, ...held].sort((a, b) => a.id - b.id);
   }
