@@ -257,11 +257,15 @@ export class BackgroundModel {
     const changeLevel = totalDelta / Math.max(1, gray.length);
     if (ratio > 0.8) {
       // Beyond what a gain can explain (a lens wipe, the light switching off):
-      // re-seed instead of reporting the change as objects.
-      mean.set(gray);
+      // re-seed instead of reporting the change as objects. Seeding from this
+      // one frame would bake whoever is in view into the new background, so
+      // drop the model and let the median bootstrap run again.
+      this.mean = null;
+      this.bootstrap = [];
       variance.fill(36);
-      this.previous = Uint8Array.from(gray);
       still.fill(0);
+      protect.fill(0);
+      this.previous = Uint8Array.from(gray);
       return { mask: new Uint8Array(gray.length), difference, changeLevel, skipped: true };
     }
     for (let i = 0; i < gray.length; i += 1) {
