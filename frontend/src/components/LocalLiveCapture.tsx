@@ -623,7 +623,7 @@ export function LocalLiveCapture({
             {phase === "live" && (
               <div className="live-hud mono" aria-live="off">
                 <span className="live-hud__dot" aria-hidden="true" />
-                {liveElapsed(elapsed)} · {tracks.length} tracks · {measuredFps?.toFixed(1) ?? "—"} fps
+                {liveElapsed(elapsed)} · {tracks.length} {tracks.length === 1 ? "track" : "tracks"} · {measuredFps?.toFixed(1) ?? "—"} fps
               </div>
             )}
           </div>
