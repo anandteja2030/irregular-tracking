@@ -50,7 +50,7 @@ function surfaceState(
   if (id === "settings") return { label: "Config live", tone: "ok" };
   if (id === "studio") return { label: "Sources linked", tone: "accent" };
   if (!session) return { label: "No session", tone: "muted" };
-  if (id === "tracks") return { label: `${session.counts.tracks} tracks`, tone: "accent" };
+  if (id === "tracks") return { label: countLabel(session.counts.tracks, "track"), tone: "accent" };
   if (id === "anomalies") {
     return {
       label: `${session.counts.anomalies} events`,

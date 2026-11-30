@@ -22,7 +22,7 @@ import {
   type LiveQuality,
   type LiveTrackView,
 } from "../lib/live";
-import { formatNumber, truncateMiddle } from "../lib/format";
+import { formatNumber, truncateMiddle, countLabel } from "../lib/format";
 import { Panel } from "./Panel";
 import { MetricCard, MetricGrid } from "./MetricCard";
 import { LevelBadge, Score } from "./SessionBits";
@@ -820,7 +820,7 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
         <div className="live-levels">
           <StackedLevelBar levels={counts} />
           <span className="tag">
-            <TrackIcon width={11} height={11} /> {formatNumber(summary?.tracks ?? frame?.counts.tracks_seen ?? 0)} tracks
+            <TrackIcon width={11} height={11} /> {countLabel(summary?.tracks ?? frame?.counts.tracks_seen ?? 0, "track")}
           </span>
           <span className="tag">{frame?.calibrated ? "scene calibrated" : "calibrating baseline"}</span>
           <span className="mono dim">

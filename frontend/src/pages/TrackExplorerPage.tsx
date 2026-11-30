@@ -625,7 +625,7 @@ export function TrackExplorerPage() {
 
                 <Panel
                   title="Object map"
-                  sub={`${formatNumber(visibleTracks.length)} tracked objects · measured speed and peak fused score`}
+                  sub={`${countLabel(visibleTracks.length, "tracked object")} · measured speed and peak fused score`}
                   actions={<LevelLegend />}
                 >
                   <div className="fleet-charts">
