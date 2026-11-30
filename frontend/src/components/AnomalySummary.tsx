@@ -198,7 +198,7 @@ export function AnomalySummary({
                         <span className="repeat-track__meta">
                           <span>
                             <strong>{formatNumber(elevated)}</strong> elevated of{" "}
-                            {formatNumber(observations)} observations
+                            {countLabel(observations, "observation")}
                             {share === null ? "" : ` · ${share}%`}
                           </span>
                           <span className="repeat-track__levels">

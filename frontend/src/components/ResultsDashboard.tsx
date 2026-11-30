@@ -143,7 +143,7 @@ export function ResultsDashboard({
               </header>
               <span className="results-band__count mono">{formatNumber(objects)}</span>
               <span className="results-band__objects mono">
-                {objects === 1 ? "object" : "objects"} · {formatNumber(rows)} observations
+                {countLabel(objects, "object")} · {countLabel(rows, "observation")}
               </span>
               <p className="results-band__rule">{band.rule}</p>
               <div className="results-band__chips">

@@ -393,7 +393,7 @@ export function FleetRoster({
     <div className="fleet-roster">
       {objects.length > limit && (
         <p className="fleet-roster__notice mono">
-          Showing {limit} of {objects.length} objects — sort or filter the index to inspect the rest.
+          Showing {limit} of {countLabel(objects.length, "object")} — sort or filter the index to inspect the rest.
         </p>
       )}
       <div className="fleet-roster__grid">
