@@ -215,7 +215,7 @@ export function ObjectConstellation({
         <svg
           viewBox={`0 0 ${plotW} ${plotH}`}
           role="img"
-          aria-label={`${withPaths.length} tracked objects drawn in source coordinates, ${totalPoints} measured points`}
+          aria-label={`${countLabel(withPaths.length, "tracked object")} drawn in source coordinates, ${totalPoints} measured points`}
         >
           <defs>
             <radialGradient id="constellation-glow" cx="50%" cy="50%" r="50%">

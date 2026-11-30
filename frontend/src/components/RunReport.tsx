@@ -47,7 +47,7 @@ export function RunReport({
         <p className="run-report__verdict-text">
           {tracks.length > 0 ? (
             <>
-              Of {formatNumber(tracksTotal)} tracked objects:{" "}
+              Of {countLabel(tracksTotal, "tracked object")}:{" "}
               <b className="verdict verdict--normal">{formatNumber(regular)}</b> regular / genuine
               ·{" "}
               <b className="verdict verdict--suspicious">{formatNumber(suspicious)}</b> suspicious ·{" "}
