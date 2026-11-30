@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  BrowserRouter,
+  HashRouter,
   Outlet,
   Route,
   Routes,
@@ -92,18 +92,19 @@ export function AppRoutes() {
 }
 
 /**
- * GitHub Pages serves this project from `/<repo>/`, so the router has to mount
- * under the build base path. Vite exposes it as BASE_URL (with a trailing
- * slash); a root deployment keeps "/".
+ * The console ships as static files (GitHub Pages), which cannot answer a
+ * react-router path with the app shell and a 200 status: any reload of
+ * `/tracks` would land on a 404 document. Routing through the hash means every
+ * surface, bookmark and reload is a request for the deploy root, which is
+ * genuinely served with a 200. Old path-style links are forwarded onto their
+ * hash route by `public/404.html`.
  */
-const ROUTER_BASE = (import.meta.env.BASE_URL ?? "/").replace(/\/$/, "") || "/";
-
 export default function App() {
   return (
-    <BrowserRouter basename={ROUTER_BASE}>
+    <HashRouter>
       <ApiHealthProvider>
         <AppRoutes />
       </ApiHealthProvider>
-    </BrowserRouter>
+    </HashRouter>
   );
 }

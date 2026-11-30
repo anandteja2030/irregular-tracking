@@ -49,13 +49,15 @@ jobs:
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
 
-      # Pages serves static files only: keep the hashed assets out of Jekyll and
-      # answer deep links (react-router paths) with the app shell instead of 404.
+      # Pages serves static files only. Keep the hashed assets out of Jekyll and
+      # ship the redirect page that forwards old path-style deep links
+      # (/repo/tracks) onto the hash route the console uses.
       - name: Prepare static artifact
         working-directory: frontend
         run: |
           touch dist/.nojekyll
-          cp dist/index.html dist/404.html
+          test -f dist/404.html
+          grep -q "window.location.replace" dist/404.html
 
       - uses: actions/configure-pages@v5
 
