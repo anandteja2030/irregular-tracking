@@ -135,6 +135,15 @@ function stageSnapshot(
  * measured, and drawn back over the video. Nothing is uploaded; stopping the
  * capture stores the measured run as a session in this browser.
  */
+interface OverlayGeometry {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+}
+
 export function LocalLiveCapture({
   onActiveChange,
   title = "Camera",
@@ -147,6 +156,12 @@ export function LocalLiveCapture({
   const engineRef = useRef<LocalVisionEngine | null>(null);
   const timerRef = useRef<number | null>(null);
   const runningRef = useRef(false);
+  /** Boxes currently drawn, eased toward the latest measurement. */
+  const shownRef = useRef(new Map<number, OverlayGeometry>());
+  const targetsRef = useRef(new Map<number, OverlayGeometry>());
+  const overlayTracksRef = useRef<LocalTrack[]>([]);
+  const overlayScaleRef = useRef({ kx: 1, ky: 1, scale: 1 });
+  const animRef = useRef<number | null>(null);
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -170,6 +185,12 @@ export function LocalLiveCapture({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (animRef.current !== null) {
+      window.cancelAnimationFrame(animRef.current);
+      animRef.current = null;
+    }
+    shownRef.current.clear();
+    targetsRef.current.clear();
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -189,6 +210,99 @@ export function LocalLiveCapture({
     [onActiveChange, stopCamera],
   );
 
+  const paintOverlay = useCallback(() => {
+    const canvas = overlayRef.current;
+    if (!canvas) return;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    const { scale } = overlayScaleRef.current;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    for (const track of overlayTracksRef.current) {
+      const shown = shownRef.current.get(track.id);
+      if (!shown) continue;
+      const colour = LEVEL_HEX[track.level];
+      const { x, y, w, h } = shown;
+      if (track.trail.length > 1) {
+        context.save();
+        context.strokeStyle = colour;
+        context.globalAlpha = 0.5;
+        context.lineWidth = Math.max(1.5, 1.6 * scale);
+        context.beginPath();
+        track.trail.forEach((trailPoint, index) => {
+          const tx = trailPoint[0] * overlayScaleRef.current.kx;
+          const ty = trailPoint[1] * overlayScaleRef.current.ky;
+          if (index === 0) context.moveTo(tx, ty);
+          else context.lineTo(tx, ty);
+        });
+        context.stroke();
+        context.restore();
+      }
+      context.lineWidth = 1.6 * scale;
+      context.strokeStyle = colour;
+      context.globalAlpha = 0.6;
+      context.strokeRect(x, y, w, h);
+      context.globalAlpha = 1;
+      const cx = shown.cx;
+      const cy = shown.cy;
+      context.beginPath();
+      context.arc(cx, cy, 3 * scale, 0, Math.PI * 2);
+      context.fillStyle = colour;
+      context.fill();
+      if (track.directionDeg !== null && track.speedPxS > 1) {
+        const radians = (track.directionDeg * Math.PI) / 180;
+        const length = Math.max(14, Math.min(40, 10 + track.speedPxS / 12)) * scale;
+        context.beginPath();
+        context.moveTo(cx, cy);
+        context.lineTo(cx + Math.cos(radians) * length, cy + Math.sin(radians) * length);
+        context.strokeStyle = colour;
+        context.lineWidth = 2 * scale;
+        context.stroke();
+      }
+      // Compact tag: an identity, a verdict and the score. The colour name is
+      // in the object card below; repeating it on the video covered the view.
+      const label = `T${String(track.id).padStart(2, "0")} ${
+        track.level === "Irregular" ? "IRR" : track.level === "Suspicious" ? "SUS" : "NRM"
+      } ${track.score.toFixed(2)}`;
+      context.font = `600 ${Math.round(10 * scale)}px "JetBrains Mono", ui-monospace, monospace`;
+      const textWidth = context.measureText(label).width;
+      const pad = 4 * scale;
+      const labelHeight = 15 * scale;
+      const labelY = Math.max(0, y - labelHeight - scale);
+      context.fillStyle = "rgba(4, 5, 8, 0.8)";
+      context.fillRect(x, labelY, textWidth + pad * 2, labelHeight);
+      context.fillStyle = colour;
+      context.fillText(label, x + pad, labelY + labelHeight - 4 * scale);
+    }
+  }, []);
+
+  /** Ease every box toward its latest measurement and repaint at frame rate. */
+  const animateOverlay = useCallback(() => {
+    if (animRef.current !== null) return;
+    const tick = () => {
+      animRef.current = null;
+      const ease = 0.22;
+      for (const [id, target] of targetsRef.current) {
+        const shown = shownRef.current.get(id);
+        if (!shown) {
+          shownRef.current.set(id, { ...target });
+          continue;
+        }
+        shown.x += (target.x - shown.x) * ease;
+        shown.y += (target.y - shown.y) * ease;
+        shown.w += (target.w - shown.w) * ease;
+        shown.h += (target.h - shown.h) * ease;
+        shown.cx += (target.cx - shown.cx) * ease;
+        shown.cy += (target.cy - shown.cy) * ease;
+      }
+      for (const id of [...shownRef.current.keys()]) {
+        if (!targetsRef.current.has(id)) shownRef.current.delete(id);
+      }
+      paintOverlay();
+      if (runningRef.current) animRef.current = window.requestAnimationFrame(tick);
+    };
+    animRef.current = window.requestAnimationFrame(tick);
+  }, [paintOverlay]);
+
   const drawOverlay = useCallback(
     (
       tracks: LocalTrack[],
@@ -203,74 +317,30 @@ export function LocalLiveCapture({
         canvas.width = width;
         canvas.height = height;
       }
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      context.clearRect(0, 0, canvas.width, canvas.height);
       // Track geometry is in analysis-frame pixels, which are smaller than the
       // video: every coordinate, trail point and arrow is scaled up or the boxes
       // land at the wrong size and position.
       const kx = frameWidth > 0 ? width / frameWidth : 1;
       const ky = frameHeight > 0 ? height / frameHeight : 1;
-      const point = ([px, py]: [number, number]): [number, number] => [px * kx, py * ky];
       const scale = Math.max(1, canvas.width / 480);
+      overlayScaleRef.current = { kx, ky, scale };
+      overlayTracksRef.current = tracks;
+      const targets = new Map<number, OverlayGeometry>();
       for (const track of tracks) {
-        const colour = LEVEL_HEX[track.level];
         const [bx, by, bw, bh] = track.box;
-        const x = bx * kx;
-        const y = by * ky;
-        const w = bw * kx;
-        const h = bh * ky;
-        if (track.trail.length > 1) {
-          context.save();
-          context.strokeStyle = colour;
-          context.globalAlpha = 0.55;
-          context.lineWidth = Math.max(1.5, 1.6 * scale);
-          context.beginPath();
-          track.trail.forEach((trailPoint, index) => {
-            const [tx, ty] = point(trailPoint);
-            if (index === 0) context.moveTo(tx, ty);
-            else context.lineTo(tx, ty);
-          });
-          context.stroke();
-          context.restore();
-        }
-        context.lineWidth = 1.6 * scale;
-        context.strokeStyle = colour;
-        context.globalAlpha = 0.6;
-        context.strokeRect(x, y, w, h);
-        context.globalAlpha = 1;
-        const [cx, cy] = point(track.centroid);
-        context.beginPath();
-        context.arc(cx, cy, 3 * scale, 0, Math.PI * 2);
-        context.fillStyle = colour;
-        context.fill();
-        if (track.directionDeg !== null && track.speedPxS > 1) {
-          const radians = (track.directionDeg * Math.PI) / 180;
-          const length = Math.max(14, Math.min(40, 10 + track.speedPxS / 12)) * scale;
-          context.beginPath();
-          context.moveTo(cx, cy);
-          context.lineTo(cx + Math.cos(radians) * length, cy + Math.sin(radians) * length);
-          context.strokeStyle = colour;
-          context.lineWidth = 2 * scale;
-          context.stroke();
-        }
-        // Compact tag: an identity, a verdict and the score. The colour name is
-        // in the object card below; repeating it on the video covered the view.
-        const label = `T${String(track.id).padStart(2, "0")} ${
-          track.level === "Irregular" ? "IRR" : track.level === "Suspicious" ? "SUS" : "NRM"
-        } ${track.score.toFixed(2)}`;
-        context.font = `600 ${Math.round(10 * scale)}px "JetBrains Mono", ui-monospace, monospace`;
-        const textWidth = context.measureText(label).width;
-        const pad = 4 * scale;
-        const labelHeight = 15 * scale;
-        const labelY = Math.max(0, y - labelHeight - scale);
-        context.fillStyle = "rgba(4, 5, 8, 0.8)";
-        context.fillRect(x, labelY, textWidth + pad * 2, labelHeight);
-        context.fillStyle = colour;
-        context.fillText(label, x + pad, labelY + labelHeight - 4 * scale);
+        targets.set(track.id, {
+          x: bx * kx,
+          y: by * ky,
+          w: bw * kx,
+          h: bh * ky,
+          cx: track.centroid[0] * kx,
+          cy: track.centroid[1] * ky,
+        });
       }
+      targetsRef.current = targets;
+      animateOverlay();
     },
-    [],
+    [animateOverlay],
   );
 
   const step = useCallback(async () => {

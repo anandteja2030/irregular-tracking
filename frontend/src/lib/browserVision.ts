@@ -722,9 +722,22 @@ export class Tracker {
       track.speed = Math.hypot(track.velocity[0], track.velocity[1]);
       track.direction =
         track.speed > 1 ? (Math.atan2(track.velocity[1], track.velocity[0]) * 180) / Math.PI : null;
-      track.centroid = [blob.cx, blob.cy];
+      // Reported geometry is filtered, not raw: a background-subtraction box
+      // changes by several pixels from frame to frame as the segmentation
+      // breathes, and drawing that directly is what looks like a clumsy,
+      // twitching box. Speed still comes from the unfiltered measurements.
+      const blend = track.frames <= 1 ? 1 : 0.4;
+      track.centroid = [
+        track.centroid[0] + (blob.cx - track.centroid[0]) * blend,
+        track.centroid[1] + (blob.cy - track.centroid[1]) * blend,
+      ];
       track.motion = [motion[0], motion[1]];
-      track.box = [blob.x, blob.y, blob.width, blob.height];
+      track.box = [
+        track.box[0] + (blob.x - track.box[0]) * blend,
+        track.box[1] + (blob.y - track.box[1]) * blend,
+        track.box[2] + (blob.width - track.box[2]) * blend,
+        track.box[3] + (blob.height - track.box[3]) * blend,
+      ];
       track.area = blob.area;
       track.trail = [...track.trail, track.centroid].slice(-24);
       track.frames += 1;
