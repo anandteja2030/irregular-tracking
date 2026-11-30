@@ -41,6 +41,9 @@ jobs:
         env:
           # Repository name on github.com/anandteja2030/irregular-tracking.
           VITE_BASE_PATH: /irregular-tracking/
+          # No FastAPI process exists on Pages: use the in-browser engine and
+          # skip the /health probe entirely.
+          VITE_LOCAL_ENGINE: "true"
           # Settings → Secrets and variables → Actions → Variables.
           # Example: https://analysis.example.com/api/v1
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}

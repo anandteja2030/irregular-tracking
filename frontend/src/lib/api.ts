@@ -616,9 +616,15 @@ export function backendMode(): Promise<BackendMode> {
   if (!modePromise) {
     const explicit = Boolean(import.meta.env.VITE_API_BASE_URL);
     const testing = import.meta.env.MODE === "test";
-    modePromise = explicit || testing
-      ? Promise.resolve("remote" as BackendMode)
-      : probeHealth();
+    // A static build (GitHub Pages) has no service to probe, so the deploy
+    // sets VITE_LOCAL_ENGINE and the app goes straight to the browser engine:
+    // no request to a /health path that can only 404.
+    const localOnly = String(import.meta.env.VITE_LOCAL_ENGINE ?? "").toLowerCase() === "true";
+    modePromise = localOnly
+      ? Promise.resolve("local" as BackendMode)
+      : explicit || testing
+        ? Promise.resolve("remote" as BackendMode)
+        : probeHealth();
     void modePromise.then((mode) => {
       resolvedMode = mode;
     });

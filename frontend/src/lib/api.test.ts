@@ -227,3 +227,17 @@ describe("query building", () => {
     expect(String(fetchMock.mock.calls[0][0])).toBe("/api/v1/sessions?limit=100");
   });
 });
+
+describe("backendMode", () => {
+  it("uses the browser engine without probing when the build says so", async () => {
+    vi.stubEnv("VITE_LOCAL_ENGINE", "true");
+    vi.resetModules();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const mod = await import("./api");
+    await expect(mod.backendMode()).resolves.toBe("local");
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+});
