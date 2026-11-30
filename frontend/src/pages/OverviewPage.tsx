@@ -120,6 +120,10 @@ export function OverviewPage() {
       <>
         Engine <em>reachable</em>
       </>
+    ) : phase === "local" ? (
+      <>
+        Engine <em>in this browser</em>
+      </>
     ) : phase === "offline" ? (
       <>
         Engine <em>unreachable</em>
@@ -130,17 +134,25 @@ export function OverviewPage() {
 
   const apiVersion = health.data?.version ?? system.data?.version ?? null;
   const heroLede =
-    phase === "offline"
-      ? "Analysis service unreachable."
-      : phase === "online" && session
-        ? `Answering${apiVersion ? ` on v${apiVersion}` : ""} · ${formatNumber(
+    phase === "local"
+      ? session
+        ? `Measured in this browser · ${formatNumber(
             session.counts.tracks,
           )} tracked objects and ${formatNumber(elevated)} elevated rows across ${formatNumber(
             observations,
           )} observations.`
-        : phase === "online"
-          ? "Answering, but no analysis run is loaded — analyse a clip in Video Studio to populate the verdicts."
-          : "";
+        : "No server behind this deployment: analysis runs in this tab. Analyse a clip in Video Studio, or stop a live capture, to populate the verdicts."
+      : phase === "offline"
+        ? "Analysis service unreachable."
+        : phase === "online" && session
+          ? `Answering${apiVersion ? ` on v${apiVersion}` : ""} · ${formatNumber(
+              session.counts.tracks,
+            )} tracked objects and ${formatNumber(elevated)} elevated rows across ${formatNumber(
+              observations,
+            )} observations.`
+          : phase === "online"
+            ? "Answering, but no analysis run is loaded — analyse a clip in Video Studio to populate the verdicts."
+            : "";
 
   const systemLoading = system.status === "loading" && !system.data;
   const systemError = system.status === "error" ? "runtime API unreachable" : null;

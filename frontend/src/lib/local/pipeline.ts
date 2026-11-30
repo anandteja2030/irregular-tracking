@@ -67,6 +67,35 @@ interface LoadedVideo {
   durationS: number;
 }
 
+
+/**
+ * Duration for a container that arrives without one.
+ *
+ * A WebM recorded by MediaRecorder (and some fragmented MP4s) has no duration
+ * in its header: `video.duration` is Infinity. Seeking past the end makes the
+ * browser scan the stream, after which it reports the real length. Without
+ * this, a perfectly decodable clip was rejected as "no duration".
+ */
+async function recoverDuration(video: HTMLVideoElement): Promise<number> {
+  try {
+    const seeked = waitFor(video, "timeupdate", 6_000);
+    video.currentTime = 1e7;
+    await seeked;
+    const reported = video.duration;
+    const reachable =
+      video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : 0;
+    const duration = Number.isFinite(reported) && reported > 0 ? reported : reachable;
+    if (duration > 0 && duration < 21_600) {
+      video.currentTime = 0;
+      await waitFor(video, "seeked", 4_000).catch(() => undefined);
+      return duration;
+    }
+  } catch {
+    // Fall through: the caller reports the clip as unreadable.
+  }
+  return 0;
+}
+
 async function loadVideo(blob: Blob): Promise<LoadedVideo> {
   const url = URL.createObjectURL(blob);
   const video = document.createElement("video");
@@ -87,8 +116,9 @@ async function loadVideo(blob: Blob): Promise<LoadedVideo> {
     if (!width || !height) {
       throw new Error("This file has no decodable video track in this browser.");
     }
-    const durationS = Number.isFinite(video.duration) ? video.duration : 0;
-    if (durationS <= 0) throw new Error("This clip reports no duration, so it cannot be sampled.");
+    let durationS = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0;
+    if (!durationS) durationS = await recoverDuration(video);
+    if (!durationS) throw new Error("This clip reports no duration, so it cannot be sampled.");
     return { video, url, width, height, durationS };
   } catch (error) {
     URL.revokeObjectURL(url);
