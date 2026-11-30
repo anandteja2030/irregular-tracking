@@ -86,7 +86,11 @@ export function Sidebar() {
         <div className="rail-status" title={statusSub}>
           <span
             className={`dot ${
-              phase === "online" ? "dot--live" : phase === "offline" ? "dot--down" : ""
+              phase === "online" || phase === "local"
+                ? "dot--live"
+                : phase === "offline"
+                  ? "dot--down"
+                  : ""
             }`}
             aria-hidden="true"
           />

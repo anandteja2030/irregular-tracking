@@ -78,3 +78,12 @@ export function basename(path: string): string {
   const parts = path.split(/[\\/]/);
   return parts[parts.length - 1] || path;
 }
+
+/** "1 object" / "2 objects" — counts that read like English in a status line. */
+export function countLabel(
+  value: number | null | undefined,
+  singular: string,
+  plural = `${singular}s`,
+): string {
+  return `${formatNumber(value)} ${value === 1 ? singular : plural}`;
+}

@@ -8,7 +8,7 @@ import type {
   Level,
 } from "../lib/types";
 import { channelCounts, repeatedTracks, ruleFrequencies } from "../lib/anomalies";
-import { formatNumber } from "../lib/format";
+import { formatNumber, countLabel } from "../lib/format";
 import { classLabel, formatTrackId } from "../lib/tracks";
 import { ArrowRightIcon, TrackIcon } from "./icons";
 import { LevelBadge, LevelMeter } from "./SessionBits";
@@ -157,7 +157,7 @@ export function AnomalySummary({
               sub="Objects that crossed a band more than once"
               actions={
                 tracks.data ? (
-                  <span className="tag">{formatNumber(tracks.data.total)} objects</span>
+                  <span className="tag">{countLabel(tracks.data.total, "object")}</span>
                 ) : undefined
               }
             >

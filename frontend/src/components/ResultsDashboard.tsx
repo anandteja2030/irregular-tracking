@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useResource } from "../hooks/useResource";
 import type { Level, TrackItem } from "../lib/types";
-import { formatNumber } from "../lib/format";
+import { formatNumber, countLabel } from "../lib/format";
 import { appearanceLabel, classLabel } from "../lib/tracks";
 import { LEVEL_COLOURS } from "./charts";
 import { EmptyState, ErrorState, LoadingRows } from "./StateViews";
@@ -234,7 +234,7 @@ export function ResultsDashboard({
         title={title}
         meta={
           tracks.length > 0
-            ? `${formatNumber(total)} objects · ${formatNumber(observations)} observations${
+            ? `${countLabel(total, "object")} · ${countLabel(observations, "observation")}${
                 total > tracks.length
                   ? ` · ${formatNumber(tracks.length)} classified`
                   : ""

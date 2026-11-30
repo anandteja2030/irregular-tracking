@@ -877,7 +877,8 @@ function reportMarkdown(session: StoredSession, summary: SessionSummary): Blob {
 export const localApi = {
   health: async (): Promise<Health> => ({
     status: "ok",
-    version: "local",
+    // Mirrors package.json so the console can print a real build version, never the word "local".
+    version: "0.1.0",
     uptime_s: Math.round(performance.now() / 1000),
     backend: "local",
   }),

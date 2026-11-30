@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   basename,
+  countLabel,
   formatBytes,
   formatDuration,
   formatResolution,
@@ -57,5 +58,14 @@ describe("path helpers", () => {
   it("takes the basename on either separator", () => {
     expect(basename("/a/b/clip.mp4")).toBe("clip.mp4");
     expect(basename("C:\\clips\\clip.mp4")).toBe("clip.mp4");
+  });
+});
+
+describe("countLabel", () => {
+  it("keeps a single item singular", () => {
+    expect(countLabel(1, "object")).toBe("1 object");
+    expect(countLabel(0, "object")).toBe("0 objects");
+    expect(countLabel(2048, "tracked object")).toBe("2,048 tracked objects");
+    expect(countLabel(null, "row")).toBe("— rows");
   });
 });

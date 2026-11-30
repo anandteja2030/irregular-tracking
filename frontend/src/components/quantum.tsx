@@ -8,7 +8,7 @@
  */
 import type { ReactNode } from "react";
 import type { Level, LevelCounts } from "../lib/types";
-import { formatNumber } from "../lib/format";
+import { formatNumber, countLabel } from "../lib/format";
 import { LEVEL_COLOURS, LEVEL_ORDER } from "./charts";
 import { LevelBadge } from "./SessionBits";
 
@@ -353,7 +353,7 @@ export function ObjectConstellation({
         ))}
         <span className="constellation__legend-note">
           {formatNumber(totalPoints)} measured centroids · {withPaths.length} of{" "}
-          {objects.length} objects carry a retained path
+          {countLabel(objects.length, "object")} carry a retained path
         </span>
       </div>
     </div>

@@ -138,8 +138,9 @@ export function SettingsPage() {
   const phase = health.error ? "offline" : apiPhase(health);
   const activeJobs = activity.data?.active ?? 0;
   const queueKnown = activity.status === "ready" && !activity.error;
+  const isLocal = phase === "local";
   const canWrite =
-    phase === "online" &&
+    (phase === "online" || isLocal) &&
     queueKnown &&
     activeJobs === 0 &&
     Boolean(draft && baseline) &&
@@ -191,7 +192,9 @@ export function SettingsPage() {
         tone: "ok",
         title: result.changed ? "Configuration applied" : "No changes applied",
         body: result.changed
-          ? "The running engine accepted the update. It is process-local and will reset when the API restarts."
+          ? isLocal
+            ? "Stored in this browser. The next analysis you run uses these values, and they survive a reload."
+            : "The running engine accepted the update. It is process-local and will reset when the API restarts."
           : "The API validated the document but found no effective change.",
         details: result.applied.length ? result.applied : undefined,
       });
@@ -214,7 +217,9 @@ export function SettingsPage() {
       setFeedback({
         tone: "ok",
         title: result.changed ? "Defaults restored" : "Already at defaults",
-        body: "Every configuration section was reset in this API process. A restart also returns these defaults.",
+        body: isLocal
+          ? "Every configuration section was restored to its shipped defaults in this browser."
+          : "Every configuration section was reset in this API process. A restart also returns these defaults.",
         details: result.applied.length ? result.applied : undefined,
       });
       config.reload();
@@ -389,7 +394,9 @@ export function SettingsPage() {
                   {errorCount} field {errorCount === 1 ? "error" : "errors"}
                 </span>
               )}
-              <span className="settings-savebar__scope mono">process-local</span>
+              <span className="settings-savebar__scope mono">
+                {isLocal ? "this browser" : "process-local"}
+              </span>
             </div>
             <div className="row-actions">
               <button
@@ -811,12 +818,25 @@ export function SettingsPage() {
 
               <div className="note">
                 <span className="note__label">
-                  <LockIcon width={11} height={11} /> Process-local configuration
+                  <LockIcon width={11} height={11} />{" "}
+                  {isLocal ? "Browser configuration" : "Process-local configuration"}
                 </span>
                 <p className="note__body">
-                  <code>PUT /config</code> mutates the running process only. The backend does not
-                  write these values to disk, so a restart restores the shipped defaults. The reset
-                  endpoint also affects sections not exposed in this editor. Paths remain read-only.
+                  {isLocal ? (
+                    <>
+                      There is no API process behind this deployment: the document you edit here is
+                      stored in this browser and applied by the in-browser engine on the next run.
+                      Reset also affects sections not exposed in this editor, and clearing site data
+                      restores the shipped defaults. Paths remain read-only.
+                    </>
+                  ) : (
+                    <>
+                      <code>PUT /config</code> mutates the running process only. The backend does
+                      not write these values to disk, so a restart restores the shipped defaults.
+                      The reset endpoint also affects sections not exposed in this editor. Paths
+                      remain read-only.
+                    </>
+                  )}
                 </p>
               </div>
             </>

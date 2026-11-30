@@ -1,5 +1,5 @@
 import type { SessionItem, TrackItem } from "../lib/types";
-import { formatNumber } from "../lib/format";
+import { formatNumber, countLabel } from "../lib/format";
 import { SectionHeader } from "./SectionHeader";
 import { IrregularEvidence } from "./IrregularEvidence";
 import { ResultsDashboard } from "./ResultsDashboard";
@@ -58,7 +58,7 @@ export function RunReport({
           )}
         </p>
         <span className="run-report__verdict-foot mono">
-          {formatNumber(tracksTotal)} objects · {formatNumber(elevated)} elevated of{" "}
+          {countLabel(tracksTotal, "object")} · {formatNumber(elevated)} elevated of{" "}
           {formatNumber(observations)} observations ({pct(elevated, observations)})
         </span>
       </div>
