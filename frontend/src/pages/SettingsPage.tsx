@@ -24,6 +24,7 @@ import {
   formatNumber,
   formatUptime,
   truncateMiddle,
+  countLabel,
 } from "../lib/format";
 
 interface JobActivity {
@@ -112,11 +113,14 @@ export function SettingsPage() {
       setFeedback({
         tone: "ok",
         title: "Factory reset complete",
-        body: `Removed ${formatNumber(result.purged.sessions)} sessions, ${formatNumber(
-          result.purged.events,
-        )} observation rows, ${formatNumber(result.purged.uploads)} uploaded files and reset ${formatNumber(
+        body: `Removed ${countLabel(result.purged.sessions, "session")}, ${countLabel(
+          result.purged.points,
+          "observation",
+        )}, ${countLabel(result.purged.uploads, "uploaded file")} and restored ${countLabel(
           result.purged.config_reset ?? 0,
-        )} configuration values. Every workspace now starts from a fresh, empty store.`,
+          "configuration value",
+          "configuration values",
+        )}. Every workspace now starts from a fresh, empty store.`,
       });
     } catch (error) {
       setPurgeError(describeError(error));
@@ -1097,14 +1101,17 @@ export function SettingsPage() {
             {purged && (
               <div className="vault__confirm" role="status">
                 <p>
-                  Factory reset complete. Removed {formatNumber(purged.sessions)} sessions ·{" "}
-                  {formatNumber(purged.events)} observations · {formatNumber(purged.tracks)} track
-                  summaries · {formatNumber(purged.points)} trajectory points ·{" "}
-                  {formatNumber(purged.calibration)} calibration snapshots ·{" "}
-                  {formatNumber(purged.labels)} labels · {formatNumber(purged.artifacts)} retained
-                  artifact sets · {formatNumber(purged.uploads)} uploads.{" "}
-                  {formatNumber(purged.tables_cleared ?? 0)} database tables cleared ·{" "}
-                  {formatNumber(purged.config_reset ?? 0)} configuration values restored to
+                  Factory reset complete. Removed{" "}
+                  {countLabel(purged.sessions, "session")} ·{" "}
+                  {countLabel(purged.events, "observation")} ·{" "}
+                  {countLabel(purged.tracks, "track summary", "track summaries")} ·{" "}
+                  {countLabel(purged.points, "trajectory point")} ·{" "}
+                  {countLabel(purged.calibration, "calibration snapshot")} ·{" "}
+                  {countLabel(purged.labels, "label")} ·{" "}
+                  {countLabel(purged.artifacts, "retained artifact set")} ·{" "}
+                  {countLabel(purged.uploads, "upload")}.{" "}
+                  {countLabel(purged.tables_cleared ?? 0, "database table")} cleared ·{" "}
+                  {countLabel(purged.config_reset ?? 0, "configuration value")} restored to
                   defaults.
                 </p>
               </div>
