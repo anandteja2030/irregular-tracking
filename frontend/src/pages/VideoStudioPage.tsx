@@ -69,7 +69,7 @@ const LOCAL_STEPS = [
   },
   {
     title: "Detect & track",
-    text: "Changed pixels are grouped into regions and matched to the previous frame, so an object keeps one ID while it moves.",
+    text: "An on-device COCO detector boxes the objects it recognises, and changed pixels are grouped into regions and matched to the previous frame so a moving object keeps one ID.",
   },
   {
     title: "Score & explain",
@@ -427,7 +427,7 @@ export function VideoStudioPage() {
           <span className="mode-option__body">
             <span className="mode-option__title">Live webcam tracking</span>
             <span className="mode-option__text">
-              Track every object the camera sees, then stop to persist and analyse the run.
+              Detect and track every object the camera sees, then stop to persist the motion run.
             </span>
           </span>
           <span className="mode-option__state mono">{mode === "live" ? "selected" : "choose"}</span>
@@ -437,10 +437,11 @@ export function VideoStudioPage() {
       <div className="mode-note">
         <span className="mini-label">What the engine tracks</span>
         <p>
-          File runs and live capture both use the in-browser engine: changed pixels are grouped into
-          regions, matched frame to frame so an object keeps one ID, and each measured speed is
-          scored against the scene's own learned baseline. No frame leaves the device, and a clip
-          is analysed in this tab rather than uploaded to a server.
+          File runs and live capture both use the in-browser engine: an EfficientDet-Lite0 detector
+          names and boxes people and everyday objects, changed pixels are grouped into regions and
+          matched frame to frame so a moving object keeps one ID, and each measured speed is scored
+          against the scene's own learned baseline. No frame leaves the device, and a clip is
+          analysed in this tab rather than uploaded to a server.
         </p>
         <p>
           Every object is drawn with a stable ID, its measured path and a heading arrow. Levels

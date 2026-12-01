@@ -46,17 +46,56 @@ function waitFor(
       if (done) return;
       done = true;
       target.removeEventListener(event, onEvent);
+      target.removeEventListener("error", onError);
       clearTimeout(timer);
       if (error) reject(error);
       else resolve();
     };
     const onEvent = () => finish();
+    // A media error is an immediate, specific answer. Waiting for the timeout
+    // instead turned "this codec is unsupported" into a generic decode guess.
+    const onError = () => {
+      const media = target.error;
+      const reasons: Record<number, string> = {
+        1: "loading was aborted",
+        2: "a network error interrupted the file",
+        3: "the video data is corrupt or uses a codec this browser cannot decode",
+        4: "this browser has no decoder for the file's codec",
+      };
+      const reason = media?.code ? reasons[media.code] : "the media element reported an error";
+      finish(new Error(`Media error while reading the clip: ${reason}.`));
+    };
     target.addEventListener(event, onEvent, { once: true });
+    target.addEventListener("error", onError, { once: true });
     const timer = setTimeout(
-      () => finish(new Error(`The browser did not fire "${event}" for this clip.`)),
+      () => finish(new Error(`The browser did not fire "${event}" for this clip in time.`)),
       timeoutMs,
     );
   });
+}
+
+/** Turn a failed load into the most specific explanation the browser allows. */
+function describeDecodeFailure(
+  blob: Blob,
+  video: HTMLVideoElement,
+  error: unknown,
+): Error {
+  const message = error instanceof Error ? error.message : "";
+  const media = video.error;
+  const declared = blob.type || "no declared type";
+  const h264 = document
+    .createElement("video")
+    .canPlayType('video/mp4; codecs="avc1.42E01E"');
+  const codecProblem = media?.code === 3 || media?.code === 4;
+  if (codecProblem) {
+    return new Error(
+      `This browser cannot decode ${declared}. ${media?.code === 4 ? "It has no decoder for that codec" : "The data is unreadable"} — common for HEVC/H.265, ProRes and some AV1 files in Chrome. Convert the clip to an H.264/AAC MP4 or a VP8/VP9 WebM, or run a bundled sample.`,
+    );
+  }
+  const reason = message ? `${message} ` : "";
+  return new Error(
+    `${reason}The clip is ${declared}; this browser ${h264 ? "does report an H.264 decoder, so the file may use a different codec or be damaged" : "reports no H.264/MP4 decoder"}. Try an H.264 MP4 or a WebM clip in Chrome, Edge, Firefox or Safari.`,
+  );
 }
 
 interface LoadedVideo {
@@ -78,7 +117,7 @@ interface LoadedVideo {
  */
 async function recoverDuration(video: HTMLVideoElement): Promise<number> {
   try {
-    const seeked = waitFor(video, "timeupdate", 6_000);
+    const seeked = waitFor(video, "timeupdate", 10_000);
     video.currentTime = 1e7;
     await seeked;
     const reported = video.duration;
@@ -105,11 +144,18 @@ async function loadVideo(blob: Blob): Promise<LoadedVideo> {
   video.preload = "auto";
   try {
     try {
-      await waitFor(video, "loadedmetadata");
-    } catch {
-      // Some containers only resolve dimensions after the first frame lands.
+      // 20 s, not 6: a 200 MB clip read from disk can take a while to parse,
+      // and the old timeout rejected perfectly good files as undecodable.
+      await waitFor(video, "loadedmetadata", 20_000);
+    } catch (error) {
+      // Some containers only resolve dimensions after the first frame lands,
+      // or after an explicit load(); retry once before giving up.
+      if (video.error) throw error;
       video.load();
-      await waitFor(video, "loadeddata", 8_000);
+      await waitFor(video, "loadeddata", 20_000);
+    }
+    if (!video.videoWidth || !video.videoHeight) {
+      await waitFor(video, "loadeddata", 20_000).catch(() => undefined);
     }
     const width = video.videoWidth || 0;
     const height = video.videoHeight || 0;
@@ -122,18 +168,7 @@ async function loadVideo(blob: Blob): Promise<LoadedVideo> {
     return { video, url, width, height, durationS };
   } catch (error) {
     URL.revokeObjectURL(url);
-    const message = error instanceof Error ? error.message : "";
-    if (/loadedmetadata|loadeddata/.test(message)) {
-      // Say *why* in the one case the browser itself knows: a Chromium build
-      // without proprietary codecs cannot decode H.264 at all.
-      const h264 = document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E"');
-      throw new Error(
-        `This browser did not decode the clip.${
-          h264 ? "" : " It reports no H.264/MP4 decoder, which is common in Chromium builds without proprietary codecs."
-        } Try an H.264 MP4 or a WebM clip in Chrome, Edge, Firefox or Safari.`,
-      );
-    }
-    throw error;
+    throw describeDecodeFailure(blob, video, error);
   }
 }
 
@@ -272,7 +307,9 @@ export async function analyseVideo(
       if (signal?.aborted) throw abortError();
       const t = Math.min(durationS - 0.001, index * step);
       video.currentTime = t;
-      await waitFor(video, "seeked");
+      // Seeking a long, keyframe-sparse clip can take several seconds; a 6 s
+      // cut-off aborted real analyses halfway through.
+      await waitFor(video, "seeked", 15_000);
       if (signal?.aborted) throw abortError();
 
       sourceContext.drawImage(video, 0, 0, sourceWidth, sourceHeight);

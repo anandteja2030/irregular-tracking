@@ -117,7 +117,7 @@ export class BackgroundModel {
   private readonly protectFrames = 20;
   /** Frames collected before the background is seeded (see `update`). */
   private bootstrap: Uint8Array[] = [];
-  private readonly bootstrapFrames = 6;
+  private readonly bootstrapFrames = 4;
 
   constructor(
     private readonly alpha = 0.06,
@@ -998,11 +998,11 @@ export class LocalVisionEngine {
 
     const closed = fillHoles(dilate(mask, width, height, this.dilateRadius), width, height);
     const frameArea = width * height;
-    const minArea = this.minArea > 0 ? this.minArea : Math.max(24, Math.round(0.00055 * frameArea));
+    const minArea = this.minArea > 0 ? this.minArea : Math.max(20, Math.round(0.0004 * frameArea));
     const blobs = detectBlobs(closed, width, height, minArea)
       // A region covering half the view is an exposure change or a lens wipe,
       // not an object; a sliver is noise. Neither should become a track.
-      .filter((blob) => blob.area <= frameArea * 0.8 && blob.width >= 4 && blob.height >= 4)
+      .filter((blob) => blob.area <= frameArea * 0.8 && blob.width >= 3 && blob.height >= 3)
       // The patch an object has just left is still in the background mask but
       // nothing is moving there. Requiring changed pixels inside the region is
       // what separates a real object from its own ghost.

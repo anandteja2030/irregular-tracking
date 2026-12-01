@@ -13,6 +13,12 @@ import {
   type LocalTrack,
 } from "../lib/browserVision";
 import { cameraErrorMessage, liveElapsed } from "../lib/live";
+import {
+  detectionColour,
+  detectObjectsIn,
+  loadObjectDetector,
+  type DetectedObject,
+} from "../lib/objectDetector";
 import { saveLiveSession } from "../lib/local/pipeline";
 import type { StoredObservation, StoredPreview } from "../lib/local/store";
 import type { Level } from "../lib/types";
@@ -144,6 +150,12 @@ interface OverlayGeometry {
   cy: number;
 }
 
+/** One detected object's eased outline, plus the class label drawn with it. */
+interface DetectionGeometry extends OverlayGeometry {
+  label: string;
+  score: number;
+}
+
 export function LocalLiveCapture({
   onActiveChange,
   title = "Camera",
@@ -159,7 +171,17 @@ export function LocalLiveCapture({
   /** Boxes currently drawn, eased toward the latest measurement. */
   const shownRef = useRef(new Map<number, OverlayGeometry>());
   const targetsRef = useRef(new Map<number, OverlayGeometry>());
+  const detectionShownRef = useRef(new Map<string, DetectionGeometry>());
+  const detectionTargetsRef = useRef(new Map<string, DetectionGeometry>());
   const overlayTracksRef = useRef<LocalTrack[]>([]);
+  const detectorReadyRef = useRef(false);
+  const detectingRef = useRef(false);
+  const detectionsRef = useRef<DetectedObject[]>([]);
+  const detectionTimerRef = useRef<number | null>(null);
+  const lastDetectionSignatureRef = useRef("");
+  const lastUiAtRef = useRef(0);
+  const lastHudAtRef = useRef(0);
+  const overlayPaintRef = useRef(0);
   const overlayScaleRef = useRef({ kx: 1, ky: 1, scale: 1 });
   const animRef = useRef<number | null>(null);
 
@@ -172,10 +194,15 @@ export function LocalLiveCapture({
   const [deviceId, setDeviceId] = useState("");
   const [measuredFps, setMeasuredFps] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [detectorState, setDetectorState] = useState<"idle" | "loading" | "ready" | "unavailable">(
+    "idle",
+  );
+  const [detections, setDetections] = useState<DetectedObject[]>([]);
+  const [detectionScanned, setDetectionScanned] = useState(false);
 
   const startedAtRef = useRef(0);
-  const lastFrameAtRef = useRef(0);
-  const fpsWindowRef = useRef<number[]>([]);
+  /** Start times of recent analysed frames, for a wall-clock frame rate. */
+  const stepTimesRef = useRef<number[]>([]);
   const recorderRef = useRef<Recorder | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -185,12 +212,18 @@ export function LocalLiveCapture({
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (detectionTimerRef.current !== null) {
+      window.clearTimeout(detectionTimerRef.current);
+      detectionTimerRef.current = null;
+    }
     if (animRef.current !== null) {
       window.cancelAnimationFrame(animRef.current);
       animRef.current = null;
     }
     shownRef.current.clear();
     targetsRef.current.clear();
+    detectionShownRef.current.clear();
+    detectionTargetsRef.current.clear();
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -217,6 +250,28 @@ export function LocalLiveCapture({
     if (!context) return;
     const { scale } = overlayScaleRef.current;
     context.clearRect(0, 0, canvas.width, canvas.height);
+    // Detected objects first: their class and confidence is what the operator
+    // asked to see, and the motion track's verdict box is drawn on top.
+    for (const detected of detectionShownRef.current.values()) {
+      const colour = detectionColour(detected.label);
+      context.save();
+      context.setLineDash([6, 4]);
+      context.lineWidth = Math.max(1.4, 1.4 * scale);
+      context.strokeStyle = colour;
+      context.globalAlpha = 0.95;
+      context.strokeRect(detected.x, detected.y, detected.w, detected.h);
+      context.restore();
+      const detectionLabel = `${detected.label} ${detected.score.toFixed(2)}`;
+      context.font = `600 ${Math.round(11 * scale)}px "JetBrains Mono", ui-monospace, monospace`;
+      const textWidth = context.measureText(detectionLabel).width;
+      const pad = 4 * scale;
+      const labelHeight = 15 * scale;
+      const labelY = Math.max(0, detected.y - labelHeight - scale);
+      context.fillStyle = "rgba(4, 5, 8, 0.78)";
+      context.fillRect(detected.x, labelY, textWidth + pad * 2, labelHeight);
+      context.fillStyle = colour;
+      context.fillText(detectionLabel, detected.x + pad, labelY + labelHeight - 4 * scale);
+    }
     for (const track of overlayTracksRef.current) {
       const shown = shownRef.current.get(track.id);
       if (!shown) continue;
@@ -280,7 +335,7 @@ export function LocalLiveCapture({
   /** Ease every box toward its latest measurement and repaint at frame rate. */
   const animateOverlay = useCallback(() => {
     if (animRef.current !== null) return;
-    const tick = () => {
+    const tick = (time: number) => {
       animRef.current = null;
       const ease = 0.22;
       for (const [id, target] of targetsRef.current) {
@@ -299,7 +354,30 @@ export function LocalLiveCapture({
       for (const id of [...shownRef.current.keys()]) {
         if (!targetsRef.current.has(id)) shownRef.current.delete(id);
       }
-      paintOverlay();
+      for (const [key, target] of detectionTargetsRef.current) {
+        const shown = detectionShownRef.current.get(key);
+        if (!shown) {
+          detectionShownRef.current.set(key, { ...target });
+          continue;
+        }
+        shown.x += (target.x - shown.x) * ease;
+        shown.y += (target.y - shown.y) * ease;
+        shown.w += (target.w - shown.w) * ease;
+        shown.h += (target.h - shown.h) * ease;
+        shown.cx += (target.cx - shown.cx) * ease;
+        shown.cy += (target.cy - shown.cy) * ease;
+        shown.score += (target.score - shown.score) * ease;
+        shown.label = target.label;
+      }
+      for (const key of [...detectionShownRef.current.keys()]) {
+        if (!detectionTargetsRef.current.has(key)) detectionShownRef.current.delete(key);
+      }
+      // Repaint at ~30 fps instead of the display refresh: a 1280×720 overlay
+      // redrawn 60 times a second is what starves the analysis loop on laptops.
+      if (time - overlayPaintRef.current >= 32) {
+        overlayPaintRef.current = time;
+        paintOverlay();
+      }
       if (runningRef.current) animRef.current = window.requestAnimationFrame(tick);
     };
     animRef.current = window.requestAnimationFrame(tick);
@@ -312,6 +390,7 @@ export function LocalLiveCapture({
       frameHeight: number,
       width: number,
       height: number,
+      objects: DetectedObject[],
     ) => {
       const canvas = overlayRef.current;
       if (!canvas) return;
@@ -340,10 +419,68 @@ export function LocalLiveCapture({
         });
       }
       targetsRef.current = targets;
+      // Detector boxes are already in source-video pixels, which is exactly
+      // the overlay's own coordinate space.
+      const detectionTargets = new Map<string, DetectionGeometry>();
+      objects.forEach((object, index) => {
+        detectionTargets.set(`${object.label}:${index}`, {
+          x: object.box[0],
+          y: object.box[1],
+          w: object.box[2],
+          h: object.box[3],
+          cx: object.box[0] + object.box[2] / 2,
+          cy: object.box[1] + object.box[3] / 2,
+          label: object.label,
+          score: object.score,
+        });
+      });
+      detectionTargetsRef.current = detectionTargets;
       animateOverlay();
     },
     [animateOverlay],
   );
+
+  /** Frame rate measured over the last three seconds of wall-clock time. */
+  const frameRate = useCallback((): number | null => {
+    const times = stepTimesRef.current;
+    if (times.length < 2) return null;
+    const span = (times[times.length - 1] - times[0]) / 1000;
+    if (span <= 0) return null;
+    return (times.length - 1) / span;
+  }, []);
+
+  /**
+   * Object detection runs beside the motion loop, not inside it. One
+   * inference takes tens of milliseconds on a GPU and can take a second on a
+   * weak CPU; either way it must not decide how often frames are analysed.
+   */
+  const runDetection = useCallback(() => {
+    const tick = async () => {
+      detectionTimerRef.current = null;
+      if (!runningRef.current) return;
+      const video = videoRef.current;
+      if (detectorReadyRef.current && video && video.readyState >= 2 && !detectingRef.current) {
+        detectingRef.current = true;
+        const found = await detectObjectsIn(video);
+        detectingRef.current = false;
+        if (runningRef.current) {
+          setDetectionScanned(true);
+          detectionsRef.current = found;
+          const signature = found
+            .map((object) => `${object.label}:${Math.round(object.score * 20)}`)
+            .join("|");
+          if (signature !== lastDetectionSignatureRef.current) {
+            lastDetectionSignatureRef.current = signature;
+            setDetections(found);
+          }
+        }
+      }
+      if (runningRef.current) {
+        detectionTimerRef.current = window.setTimeout(() => void tick(), 400);
+      }
+    };
+    void tick();
+  }, []);
 
   const step = useCallback(async () => {
     if (!runningRef.current) return;
@@ -375,13 +512,19 @@ export function LocalLiveCapture({
 
     try {
       const result = engine.analyse(image, now);
-      setFrame(result);
+      // React state at 5 fps keeps the page responsive; the overlay is drawn
+      // from refs every analysed frame, so boxes still move smoothly.
+      if (now - lastUiAtRef.current >= 200) {
+        lastUiAtRef.current = now;
+        setFrame(result);
+      }
       drawOverlay(
         result.tracks.filter((track) => track.frames >= CONFIRMED_FRAMES),
         result.frameWidth,
         result.frameHeight,
         sourceWidth,
         sourceHeight,
+        detectionsRef.current,
       );
 
       // Record the measured frame stream so “Stop & save” can persist a real
@@ -414,10 +557,7 @@ export function LocalLiveCapture({
         }
         recorder.width = sourceWidth;
         recorder.height = sourceHeight;
-        const window = fpsWindowRef.current;
-        recorder.fps = window.length
-          ? window.reduce((sum, value) => sum + value, 0) / window.length
-          : null;
+        recorder.fps = frameRate();
         if (frameIndex % 12 === 0 && recorder.previews.length < 40) {
           const annotated = stageSnapshot(video, result.tracks, width, height, true);
           const original = stageSnapshot(video, result.tracks, width, height, false);
@@ -432,16 +572,14 @@ export function LocalLiveCapture({
         }
       }
 
-      const interval = now - lastFrameAtRef.current;
-      lastFrameAtRef.current = now;
-      if (interval > 0 && interval < 5000) {
-        const window = fpsWindowRef.current;
-        window.push(1000 / interval);
-        if (window.length > 20) window.shift();
-        const mean = window.reduce((sum, value) => sum + value, 0) / window.length;
-        setMeasuredFps(mean);
+      const times = stepTimesRef.current;
+      times.push(now);
+      while (times.length > 0 && now - times[0] > 3000) times.shift();
+      if (now - lastHudAtRef.current >= 500) {
+        lastHudAtRef.current = now;
+        setMeasuredFps(frameRate());
+        setElapsed((now - startedAtRef.current) / 1000);
       }
-      setElapsed((now - startedAtRef.current) / 1000);
       setNotice(
         result.skipped ? "Illumination change detected — background model re-adapting." : null,
       );
@@ -457,7 +595,7 @@ export function LocalLiveCapture({
     const budget = 1000 / TARGET_FPS;
     const spent = performance.now() - now;
     timerRef.current = window.setTimeout(() => void step(), Math.max(0, budget - spent));
-  }, [drawOverlay, onActiveChange, stopCamera]);
+  }, [drawOverlay, frameRate, onActiveChange, stopCamera]);
 
   const start = useCallback(async () => {
     setError(null);
@@ -465,6 +603,14 @@ export function LocalLiveCapture({
     setFrame(null);
     setMeasuredFps(null);
     setElapsed(0);
+    setDetections([]);
+    setDetectionScanned(false);
+    detectionsRef.current = [];
+    lastDetectionSignatureRef.current = "";
+    lastUiAtRef.current = 0;
+    lastHudAtRef.current = 0;
+    detectionShownRef.current.clear();
+    detectionTargetsRef.current.clear();
     setPhase("starting");
     onActiveChange?.(true);
     try {
@@ -479,6 +625,17 @@ export function LocalLiveCapture({
       if (width && height) setAspect(`${width} / ${height}`);
 
       engineRef.current = new LocalVisionEngine();
+      // The COCO model is loaded in the background. Camera analysis starts
+      // immediately; object boxes appear once the model is ready.
+      if (detectorReadyRef.current) {
+        setDetectorState("ready");
+      } else {
+        setDetectorState("loading");
+        void loadObjectDetector().then((ready) => {
+          detectorReadyRef.current = ready;
+          setDetectorState(ready ? "ready" : "unavailable");
+        });
+      }
       recorderRef.current = {
         observations: [],
         previews: [],
@@ -491,11 +648,13 @@ export function LocalLiveCapture({
         fps: null,
       };
       startedAtRef.current = performance.now();
-      lastFrameAtRef.current = startedAtRef.current;
-      fpsWindowRef.current = [];
+      stepTimesRef.current = [];
       runningRef.current = true;
       setPhase("live");
       void step();
+      // Detection starts a moment after the camera so the first frames are
+      // not competing with the model's own warm-up.
+      detectionTimerRef.current = window.setTimeout(runDetection, 500);
 
       try {
         const listed = await navigator.mediaDevices.enumerateDevices();
@@ -509,7 +668,7 @@ export function LocalLiveCapture({
       stopCamera();
       onActiveChange?.(false);
     }
-  }, [deviceId, onActiveChange, step, stopCamera]);
+  }, [deviceId, onActiveChange, runDetection, step, stopCamera]);
 
   /** Stop the camera and persist what the engine measured as a session. */
   const stopAndSave = useCallback(async () => {
@@ -521,7 +680,16 @@ export function LocalLiveCapture({
     const canvas = overlayRef.current;
     const context = canvas?.getContext("2d");
     if (canvas && context) context.clearRect(0, 0, canvas.width, canvas.height);
-    if (!recorder || recorder.observations.length === 0) return;
+    setDetections([]);
+    detectionsRef.current = [];
+    detectionShownRef.current.clear();
+    detectionTargetsRef.current.clear();
+    if (!recorder || recorder.observations.length === 0) {
+      setNotice(
+        "No moving objects were measured, so there was nothing to save. Detected objects are shown live; sessions persist measured motion.",
+      );
+      return;
+    }
     setSaving(true);
     try {
       const session = await saveLiveSession({
@@ -623,7 +791,9 @@ export function LocalLiveCapture({
             {phase === "live" && (
               <div className="live-hud mono" aria-live="off">
                 <span className="live-hud__dot" aria-hidden="true" />
-                {liveElapsed(elapsed)} · {tracks.length} {tracks.length === 1 ? "track" : "tracks"} · {measuredFps?.toFixed(1) ?? "—"} fps
+                {liveElapsed(elapsed)} · {tracks.length} {tracks.length === 1 ? "track" : "tracks"} ·{" "}
+                {detections.length} {detections.length === 1 ? "object" : "objects"} ·{" "}
+                {measuredFps?.toFixed(1) ?? "—"} fps
               </div>
             )}
           </div>
@@ -646,8 +816,9 @@ export function LocalLiveCapture({
             </label>
 
             <div className="hint">
-              The analysis runs in this tab: it measures motion, colour and speed. It cannot name
-              object classes — only the Python pipeline with a trained model can do that.
+              Two models run in this tab: an 80-class COCO detector boxes people and everyday
+              objects, and the motion engine measures speed, heading and the scene-relative
+              verdict. No frame is uploaded.
             </div>
 
             {notice && <p className="hint">{notice}</p>}
@@ -697,6 +868,79 @@ export function LocalLiveCapture({
       </MetricGrid>
 
       <Panel
+        title="Detected objects"
+        sub="80 COCO classes · EfficientDet-Lite0 · measured on this device"
+        actions={<span className="tag mono">{detections.length}</span>}
+      >
+        {phase !== "live" && detections.length === 0 ? (
+          <EmptyState
+            compact
+            title="Start the camera to detect objects"
+            body="Point the camera at a person, chair, cup, laptop, phone or any of the 80 everyday classes. Each object is outlined with its class and confidence, even when it is not moving."
+          />
+        ) : detectorState === "loading" ? (
+          <EmptyState
+            compact
+            title="Loading the on-device object model"
+            body="A 7 MB detector is being read from this deployment and cached by the browser. Motion tracking is already running."
+          />
+        ) : detectorState === "unavailable" ? (
+          <EmptyState
+            compact
+            title="Object detector unavailable in this browser"
+            body="MediaPipe could not start here, so only motion tracks are reported. A recent Chrome, Edge, Firefox or Safari with WebGL enabled runs the detector."
+          />
+        ) : !detectionScanned ? (
+          <EmptyState
+            compact
+            title="Scanning the scene for objects"
+            body="The first detector pass is running in a background worker. Motion tracking and measured speed are already updating on the right."
+          />
+        ) : detections.length === 0 ? (
+          <EmptyState
+            compact
+            title="No objects above 25% confidence in this frame"
+            body="The detector reports only what it recognises. Move the camera across the room to bring more objects into view."
+          />
+        ) : (
+          <div className="live-object-grid">
+            {detections.map((object, index) => (
+              <article
+                key={`${object.label}:${index}`}
+                className="live-object live-object--normal"
+              >
+                <header>
+                  <span className="mono" style={{ color: detectionColour(object.label) }}>
+                    {object.label}
+                  </span>
+                  <span className="tag mono">{Math.round(object.score * 100)}%</span>
+                </header>
+                <dl className="mono">
+                  <div>
+                    <dt>confidence</dt>
+                    <dd>{object.score.toFixed(2)}</dd>
+                  </div>
+                  <div>
+                    <dt>size</dt>
+                    <dd>
+                      {object.box[2]}×{object.box[3]}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>centre</dt>
+                    <dd>
+                      {Math.round(object.box[0] + object.box[2] / 2)},
+                      {Math.round(object.box[1] + object.box[3] / 2)}
+                    </dd>
+                  </div>
+                </dl>
+              </article>
+            ))}
+          </div>
+        )}
+      </Panel>
+
+      <Panel
         title="Tracked objects"
         sub={tracks.length ? "Identities, measured speed and verdict" : undefined}
         actions={<LevelMeter levels={counts} />}
@@ -705,7 +949,7 @@ export function LocalLiveCapture({
           <EmptyState
             compact
             title="No moving objects detected"
-            body="The engine reports a track only after a region of the frame changes across frames. Point the camera at something that moves, or check that the scene is lit."
+            body="The motion engine reports a track only after a region changes across frames. Detected objects above are still boxed even when they hold still; move through the frame to start a motion track."
           />
         ) : (
           <div className="live-object-grid">
