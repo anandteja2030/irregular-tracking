@@ -9,21 +9,13 @@ export function Sidebar() {
   const phase = apiPhase(health);
 
   const statusLabel =
-    phase === "online"
-      ? "API LINKED"
-      : phase === "local"
-        ? "BROWSER ENGINE"
-        : phase === "offline"
-          ? "API OFFLINE"
-          : "LINKING";
+    phase === "online" ? "API LINKED" : phase === "offline" ? "API OFFLINE" : "LINKING";
   const statusSub =
     phase === "online"
       ? `v${health.data?.version ?? "—"} · ${health.data?.uptime_s ?? 0}s uptime`
-      : phase === "local"
-        ? "sessions stored in this browser"
-        : phase === "offline"
-          ? "service unreachable"
-          : "handshake in progress";
+      : phase === "offline"
+        ? "service unreachable"
+        : "handshake in progress";
 
   return (
     <aside className="rail" aria-label="Workspace navigation">
@@ -86,11 +78,7 @@ export function Sidebar() {
         <div className="rail-status" title={statusSub}>
           <span
             className={`dot ${
-              phase === "online" || phase === "local"
-                ? "dot--live"
-                : phase === "offline"
-                  ? "dot--down"
-                  : ""
+              phase === "online" ? "dot--live" : phase === "offline" ? "dot--down" : ""
             }`}
             aria-hidden="true"
           />

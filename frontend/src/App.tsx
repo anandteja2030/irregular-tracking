@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  HashRouter,
+  BrowserRouter,
   Outlet,
   Route,
   Routes,
@@ -21,7 +21,6 @@ import { AnomalyCenterPage } from "./pages/AnomalyCenterPage";
 import { SceneIntelligencePage } from "./pages/SceneIntelligencePage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { SettingsPage } from "./pages/SettingsPage";
-import { LocalVisionPage } from "./pages/LocalVisionPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 
 function ShellLayout() {
@@ -84,27 +83,18 @@ export function AppRoutes() {
         <Route path="/scene" element={<SceneIntelligencePage />} />
         <Route path="/evaluation" element={<EvaluationPage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/live" element={<LocalVisionPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
   );
 }
 
-/**
- * The console ships as static files (GitHub Pages), which cannot answer a
- * react-router path with the app shell and a 200 status: any reload of
- * `/tracks` would land on a 404 document. Routing through the hash means every
- * surface, bookmark and reload is a request for the deploy root, which is
- * genuinely served with a 200. Old path-style links are forwarded onto their
- * hash route by `public/404.html`.
- */
 export default function App() {
   return (
-    <HashRouter>
+    <BrowserRouter>
       <ApiHealthProvider>
         <AppRoutes />
       </ApiHealthProvider>
-    </HashRouter>
+    </BrowserRouter>
   );
 }

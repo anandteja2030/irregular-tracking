@@ -6,7 +6,7 @@
  */
 import { Link } from "react-router-dom";
 import type { AnomalyItem, LevelCounts, SceneResponse, TrackItem } from "../lib/types";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import {
   BarList,
   ChartNote,
@@ -132,7 +132,7 @@ export function SceneQuantum({
           </>
         }
         description="The scene channel learns what this clip normally looks like, then scores how far each observation deviates from that baseline."
-        status={`${countLabel(deviation.affected_tracks, "object")} deviating`}
+        status={`${formatNumber(deviation.affected_tracks)} objects deviating`}
         metrics={[
           {
             label: "Mean scene score",
@@ -328,7 +328,7 @@ export function SceneQuantum({
         <Panel
           title="Objects deviating from baseline"
           sub="Ranked by peak scene score · measured per object"
-          actions={<span className="tag mono">{countLabel(tracksTotal, "object")}</span>}
+          actions={<span className="tag mono">{formatNumber(tracksTotal)} objects</span>}
         >
           <BarList
             ariaLabel="Tracked objects ranked by peak scene deviation"

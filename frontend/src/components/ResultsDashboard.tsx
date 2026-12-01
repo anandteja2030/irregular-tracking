@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { useResource } from "../hooks/useResource";
 import type { Level, TrackItem } from "../lib/types";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import { appearanceLabel, classLabel } from "../lib/tracks";
 import { LEVEL_COLOURS } from "./charts";
 import { EmptyState, ErrorState, LoadingRows } from "./StateViews";
@@ -143,7 +143,7 @@ export function ResultsDashboard({
               </header>
               <span className="results-band__count mono">{formatNumber(objects)}</span>
               <span className="results-band__objects mono">
-                {countLabel(objects, "object")} · {countLabel(rows, "observation")}
+                {objects === 1 ? "object" : "objects"} · {formatNumber(rows)} observations
               </span>
               <p className="results-band__rule">{band.rule}</p>
               <div className="results-band__chips">
@@ -234,7 +234,7 @@ export function ResultsDashboard({
         title={title}
         meta={
           tracks.length > 0
-            ? `${countLabel(total, "object")} · ${countLabel(observations, "observation")}${
+            ? `${formatNumber(total)} objects · ${formatNumber(observations)} observations${
                 total > tracks.length
                   ? ` · ${formatNumber(tracks.length)} classified`
                   : ""

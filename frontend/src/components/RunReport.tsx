@@ -1,5 +1,5 @@
 import type { SessionItem, TrackItem } from "../lib/types";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import { SectionHeader } from "./SectionHeader";
 import { IrregularEvidence } from "./IrregularEvidence";
 import { ResultsDashboard } from "./ResultsDashboard";
@@ -47,7 +47,7 @@ export function RunReport({
         <p className="run-report__verdict-text">
           {tracks.length > 0 ? (
             <>
-              Of {countLabel(tracksTotal, "tracked object")}:{" "}
+              Of {formatNumber(tracksTotal)} tracked objects:{" "}
               <b className="verdict verdict--normal">{formatNumber(regular)}</b> regular / genuine
               ·{" "}
               <b className="verdict verdict--suspicious">{formatNumber(suspicious)}</b> suspicious ·{" "}
@@ -58,7 +58,7 @@ export function RunReport({
           )}
         </p>
         <span className="run-report__verdict-foot mono">
-          {countLabel(tracksTotal, "object")} · {formatNumber(elevated)} elevated of{" "}
+          {formatNumber(tracksTotal)} objects · {formatNumber(elevated)} elevated of{" "}
           {formatNumber(observations)} observations ({pct(elevated, observations)})
         </span>
       </div>

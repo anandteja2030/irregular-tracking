@@ -41,7 +41,7 @@ describe("application shell", () => {
     renderAt("/");
 
     await waitFor(() => {
-      expect(screen.getByText("API offline")).toBeTruthy();
+      expect(screen.getByText("Engine offline")).toBeTruthy();
     });
     const hero = screen.getByRole("heading", { level: 2 });
     expect(hero.textContent).toBe("Engine unreachable");

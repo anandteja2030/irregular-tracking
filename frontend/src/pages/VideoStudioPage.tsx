@@ -4,7 +4,6 @@ import { api, ApiError, describeError } from "../lib/api";
 import { useResource } from "../hooks/useResource";
 import { useJobStream } from "../hooks/useJobStream";
 import { useSession } from "../app/SessionProvider";
-import { apiPhase, useApiHealth } from "../app/ApiHealthProvider";
 import {
   ACCEPTED_EXTENSIONS,
   isActiveState,
@@ -22,7 +21,6 @@ import { EmptyState, ErrorState, LoadingRows } from "../components/StateViews";
 import { LevelBadge, LevelMeter, Score } from "../components/SessionBits";
 import { StudioIntake, type UploadState } from "../components/StudioIntake";
 import { LiveCameraPanel } from "../components/LiveCameraPanel";
-import { LocalLiveCapture } from "../components/LocalLiveCapture";
 import { QuantumFlow } from "../components/quantum";
 import { JobConsole } from "../components/JobConsole";
 import { FrameInvestigator } from "../components/FrameInvestigator";
@@ -58,26 +56,6 @@ const LIVE_STEPS = [
   {
     title: "Persist on stop",
     text: "“Stop & analyze” writes the capture as a session: observations, tracks, events, previews and the scene snapshot.",
-  },
-];
-
-/** Copy for the local-mode rail: the same stages, without an API hop. */
-const LOCAL_STEPS = [
-  {
-    title: "Grab one frame",
-    text: "The browser reads the current camera image into a canvas at up to 10 frames per second. No frame leaves the device.",
-  },
-  {
-    title: "Detect & track",
-    text: "Changed pixels are grouped into regions and matched to the previous frame, so an object keeps one ID while it moves.",
-  },
-  {
-    title: "Score & explain",
-    text: "Each track's measured speed is scored against the scene's own baseline and becomes Normal, Suspicious or Irregular.",
-  },
-  {
-    title: "Save the session",
-    text: "“Stop & save” writes the capture as a session in this browser: observations, tracks, events, previews and the scene baseline.",
   },
 ];
 
@@ -134,12 +112,6 @@ export function VideoStudioPage() {
 
   const stream = useJobStream(jobId);
   const job = stream.job;
-  // With no API there is nothing to post frames to, so live capture runs the
-  // in-browser engine instead of failing with a 405 from the static host.
-  const health = useApiHealth();
-  // Anything other than a live server API (no server, or not answered yet)
-  // means the page must use the engine that runs in this tab.
-  const localCapture = apiPhase(health) !== "online";
 
   const sources = useResource(api.sources, { pollMs: 120_000 });
   const system = useResource(api.system, { pollMs: 60_000 });
@@ -171,13 +143,6 @@ export function VideoStudioPage() {
     (signal) => api.anomalies(selectedId as string, { limit: 200, sort: "score" }, signal),
     { enabled: Boolean(selectedId), key: selectedId ?? "" },
   );
-  // The frame investigation panel names each object on screen and compares its
-  // fused score with the running thresholds, so it needs the roster and config.
-  const frameTracks = useResource(
-    (signal) => api.tracks(selectedId as string, { sort: "anomalies", limit: 200 }, signal),
-    { enabled: Boolean(selectedId), key: selectedId ?? "" },
-  );
-  const config = useResource(api.config);
 
   useEffect(() => {
     try {
@@ -437,10 +402,11 @@ export function VideoStudioPage() {
       <div className="mode-note">
         <span className="mini-label">What the engine tracks</span>
         <p>
-          File runs and live capture both use the in-browser engine: changed pixels are grouped into
-          regions, matched frame to frame so an object keeps one ID, and each measured speed is
-          scored against the scene's own learned baseline. No frame leaves the device, and a clip
-          is analysed in this tab rather than uploaded to a server.
+          File runs detect saturated colour shapes through calibrated HSV ranges. A live capture
+          adds moving-foreground detection on top, so grey or dull objects are followed while
+          they move. Both paths share the same Kalman/Hungarian tracker, self-calibrating scene
+          baseline, rule + Isolation Forest + scene fusion and explanation text — the difference
+          is only what can be detected, never how an object is judged.
         </p>
         <p>
           Every object is drawn with a stable ID, its measured path and a heading arrow. Levels
@@ -494,7 +460,6 @@ export function VideoStudioPage() {
             busy={busy}
             limits={intakeLimits}
             limitsReported={Boolean(system.data?.limits)}
-            local={localCapture}
             onFile={handleFile}
             onCancelUpload={() => {
               uploadAbort.current?.abort();
@@ -531,45 +496,16 @@ export function VideoStudioPage() {
       </div>
       ) : (
         <div className="studio-live">
-          {localCapture ? (
-            <div className="stack gap-14">
-              <div className="alert alert--warn" role="status">
-                <RadioIcon width={14} height={14} />
-                <div className="alert__body">
-                  <p className="alert__title">Local capture — the analysis runs in this tab</p>
-                  <p className="alert__text">
-                    No server API answers this deployment, so frames are measured here with the
-                    in-browser engine. Stopping the capture saves the session, its tracks, events
-                    and previews to this browser — nothing is uploaded anywhere.
-                  </p>
-                </div>
-              </div>
-              <LocalLiveCapture
-                title="Live camera"
-                onActiveChange={setLiveActive}
-                onFinished={handleLiveFinished}
-              />
-            </div>
-          ) : (
-            <LiveCameraPanel onFinished={handleLiveFinished} onActiveChange={setLiveActive} />
-          )}
+          <LiveCameraPanel onFinished={handleLiveFinished} onActiveChange={setLiveActive} />
 
           <div className="studio-live__rail">
             <Panel
               title="Capture protocol"
-              sub={
-                localCapture
-                  ? "What the in-browser engine does with each frame"
-                  : "What the live engine does with each frame"
-              }
-              actions={
-                <span className="tag mono">
-                  {(localCapture ? LOCAL_STEPS : LIVE_STEPS).length} stages
-                </span>
-              }
+              sub="What the live engine does with each frame"
+              actions={<span className="tag mono">{LIVE_STEPS.length} stages</span>}
             >
               <ol className="protocol-steps">
-                {(localCapture ? LOCAL_STEPS : LIVE_STEPS).map((step, index) => (
+                {LIVE_STEPS.map((step, index) => (
                   <li key={step.title} className="protocol-step">
                     <span className="protocol-step__index mono" aria-hidden="true">
                       {String(index + 1).padStart(2, "0")}
@@ -851,9 +787,10 @@ export function VideoStudioPage() {
           bodyClassName="panel__body--flush"
           foot={
             <>
-              <span className="dot dot--live" />
-              Annotations are drawn onto every retained preview. Build a downloadable
-              annotated recap from those frames in the panel.
+              <span className="dot dot--warn" />
+              {media.data
+                ? media.data.annotated_video.reason
+                : "No annotated video is produced by the engine; only retained preview frames exist."}
             </>
           }
         >
@@ -864,16 +801,6 @@ export function VideoStudioPage() {
               events={events.data?.anomalies ?? null}
               eventsReady={Boolean(events.data)}
               eventTotal={events.data?.total ?? 0}
-              tracks={frameTracks.data?.tracks ?? []}
-              context={{
-                width: summary.data?.processing.width ?? null,
-                height: summary.data?.processing.height ?? null,
-                fps: summary.data?.processing.fps ?? null,
-                thresholds: {
-                  suspicious: config.data?.anomaly?.threshold_suspicious ?? null,
-                  irregular: config.data?.anomaly?.threshold_irregular ?? null,
-                },
-              }}
             />
           </div>
         </Panel>

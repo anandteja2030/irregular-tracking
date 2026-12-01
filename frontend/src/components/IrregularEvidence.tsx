@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { api, describeError, mediaUrl } from "../lib/api";
 import { useResource } from "../hooks/useResource";
 import type { ObjectEvidenceItem, TrackItem } from "../lib/types";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import { classLabel } from "../lib/tracks";
 import { ArrowRightIcon, ImageIcon } from "./icons";
 import { EmptyState, LoadingRows } from "./StateViews";
@@ -155,9 +155,9 @@ export function IrregularEvidence({
           <h3 className="irregular-evidence__title">Irregular objects · captured</h3>
           <p className="irregular-evidence__meta mono">
             {data
-              ? `${countLabel(data.irregular_objects, "irregular observation")} · ${
-                  countLabel(data.ranked_objects, "object")
-                } · ${countLabel(data.preview_frames, "retained frame")}`
+              ? `${formatNumber(data.irregular_objects)} irregular observations · ${formatNumber(
+                  data.ranked_objects,
+                )} objects · ${formatNumber(data.preview_frames)} retained frames`
               : "cut from the retained annotated frames"}
           </p>
         </div>

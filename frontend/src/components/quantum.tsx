@@ -8,7 +8,7 @@
  */
 import type { ReactNode } from "react";
 import type { Level, LevelCounts } from "../lib/types";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import { LEVEL_COLOURS, LEVEL_ORDER } from "./charts";
 import { LevelBadge } from "./SessionBits";
 
@@ -215,7 +215,7 @@ export function ObjectConstellation({
         <svg
           viewBox={`0 0 ${plotW} ${plotH}`}
           role="img"
-          aria-label={`${countLabel(withPaths.length, "tracked object")} drawn in source coordinates, ${totalPoints} measured points`}
+          aria-label={`${withPaths.length} tracked objects drawn in source coordinates, ${totalPoints} measured points`}
         >
           <defs>
             <radialGradient id="constellation-glow" cx="50%" cy="50%" r="50%">
@@ -353,7 +353,7 @@ export function ObjectConstellation({
         ))}
         <span className="constellation__legend-note">
           {formatNumber(totalPoints)} measured centroids · {withPaths.length} of{" "}
-          {countLabel(objects.length, "object")} carry a retained path
+          {objects.length} objects carry a retained path
         </span>
       </div>
     </div>
@@ -393,7 +393,7 @@ export function FleetRoster({
     <div className="fleet-roster">
       {objects.length > limit && (
         <p className="fleet-roster__notice mono">
-          Showing {limit} of {countLabel(objects.length, "object")} — sort or filter the index to inspect the rest.
+          Showing {limit} of {objects.length} objects — sort or filter the index to inspect the rest.
         </p>
       )}
       <div className="fleet-roster__grid">

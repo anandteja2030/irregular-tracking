@@ -24,7 +24,6 @@ import {
   formatNumber,
   formatUptime,
   truncateMiddle,
-  countLabel,
 } from "../lib/format";
 
 interface JobActivity {
@@ -112,15 +111,8 @@ export function SettingsPage() {
       activity.reload();
       setFeedback({
         tone: "ok",
-        title: "Factory reset complete",
-        body: `Removed ${countLabel(result.purged.sessions, "session")}, ${countLabel(
-          result.purged.points,
-          "observation",
-        )}, ${countLabel(result.purged.uploads, "uploaded file")} and restored ${countLabel(
-          result.purged.config_reset ?? 0,
-          "configuration value",
-          "configuration values",
-        )}. Every workspace now starts from a fresh, empty store.`,
+        title: "All tracked data cleared",
+        body: `Removed ${formatNumber(result.purged.sessions)} sessions, ${formatNumber(result.purged.events)} observation rows and ${formatNumber(result.purged.uploads)} uploaded files. The dashboard now starts from an empty store.`,
       });
     } catch (error) {
       setPurgeError(describeError(error));
@@ -142,9 +134,8 @@ export function SettingsPage() {
   const phase = health.error ? "offline" : apiPhase(health);
   const activeJobs = activity.data?.active ?? 0;
   const queueKnown = activity.status === "ready" && !activity.error;
-  const isLocal = phase === "local";
   const canWrite =
-    (phase === "online" || isLocal) &&
+    phase === "online" &&
     queueKnown &&
     activeJobs === 0 &&
     Boolean(draft && baseline) &&
@@ -196,9 +187,7 @@ export function SettingsPage() {
         tone: "ok",
         title: result.changed ? "Configuration applied" : "No changes applied",
         body: result.changed
-          ? isLocal
-            ? "Stored in this browser. The next analysis you run uses these values, and they survive a reload."
-            : "The running engine accepted the update. It is process-local and will reset when the API restarts."
+          ? "The running engine accepted the update. It is process-local and will reset when the API restarts."
           : "The API validated the document but found no effective change.",
         details: result.applied.length ? result.applied : undefined,
       });
@@ -221,9 +210,7 @@ export function SettingsPage() {
       setFeedback({
         tone: "ok",
         title: result.changed ? "Defaults restored" : "Already at defaults",
-        body: isLocal
-          ? "Every configuration section was restored to its shipped defaults in this browser."
-          : "Every configuration section was reset in this API process. A restart also returns these defaults.",
+        body: "Every configuration section was reset in this API process. A restart also returns these defaults.",
         details: result.applied.length ? result.applied : undefined,
       });
       config.reload();
@@ -259,13 +246,7 @@ export function SettingsPage() {
               }`}
             >
               <CpuIcon width={11} height={11} />
-              {phase === "online"
-                ? "API online"
-                : phase === "local"
-                  ? "Browser backend"
-                  : phase === "offline"
-                    ? "API offline"
-                    : "API linking"}
+              {phase === "online" ? "API online" : phase === "offline" ? "API offline" : "API linking"}
             </span>
             <button type="button" className="btn" onClick={refresh}>
               <span className="btn__icon">
@@ -398,9 +379,7 @@ export function SettingsPage() {
                   {errorCount} field {errorCount === 1 ? "error" : "errors"}
                 </span>
               )}
-              <span className="settings-savebar__scope mono">
-                {isLocal ? "this browser" : "process-local"}
-              </span>
+              <span className="settings-savebar__scope mono">process-local</span>
             </div>
             <div className="row-actions">
               <button
@@ -822,25 +801,12 @@ export function SettingsPage() {
 
               <div className="note">
                 <span className="note__label">
-                  <LockIcon width={11} height={11} />{" "}
-                  {isLocal ? "Browser configuration" : "Process-local configuration"}
+                  <LockIcon width={11} height={11} /> Process-local configuration
                 </span>
                 <p className="note__body">
-                  {isLocal ? (
-                    <>
-                      There is no API process behind this deployment: the document you edit here is
-                      stored in this browser and applied by the in-browser engine on the next run.
-                      Reset also affects sections not exposed in this editor, and clearing site data
-                      restores the shipped defaults. Paths remain read-only.
-                    </>
-                  ) : (
-                    <>
-                      <code>PUT /config</code> mutates the running process only. The backend does
-                      not write these values to disk, so a restart restores the shipped defaults.
-                      The reset endpoint also affects sections not exposed in this editor. Paths
-                      remain read-only.
-                    </>
-                  )}
+                  <code>PUT /config</code> mutates the running process only. The backend does not
+                  write these values to disk, so a restart restores the shipped defaults. The reset
+                  endpoint also affects sections not exposed in this editor. Paths remain read-only.
                 </p>
               </div>
             </>
@@ -1072,12 +1038,10 @@ export function SettingsPage() {
         >
           <div className="vault">
             <p className="quantum-panel-intro">
-              This is a factory reset: it deletes every row in the analysis database, all retained
-              preview frames and trajectories, every uploaded video, all saved labels, the finished
-              job history and any running analysis or live capture, then restores the engine
-              configuration to its shipped defaults. The console reopens on an empty store, exactly
-              as on a first start. Bundled sample clips and the engine code are not touched. There
-              is no undo — export the sessions you need first.
+              This removes the analysis database rows, retained preview frames and trajectories,
+              uploaded videos and finished job history, and cancels any running analysis or live
+              capture. Configuration, bundled sample files and the engine itself are not touched.
+              Once cleared there is no undo — export the sessions you need first.
             </p>
             <div className="vault__status">
               <div className="vault__count">
@@ -1090,7 +1054,7 @@ export function SettingsPage() {
               </div>
               <div className="vault__count">
                 <span>Purge scope</span>
-                <b style={{ fontSize: 13 }}>database · media · jobs · config</b>
+                <b style={{ fontSize: 13 }}>database · media · jobs</b>
               </div>
               <div className="vault__count">
                 <span>Last purge</span>
@@ -1101,16 +1065,12 @@ export function SettingsPage() {
             {purged && (
               <div className="vault__confirm" role="status">
                 <p>
-                  Factory reset complete. Removed{" "}
-                  {countLabel(purged.sessions, "session")} ·{" "}
-                  {countLabel(purged.points, "observation")} across{" "}
-                  {countLabel(purged.tracks, "track", "tracks")} ·{" "}
-                  {countLabel(purged.labels, "label")} ·{" "}
-                  {countLabel(purged.artifacts, "retained artifact set")} ·{" "}
-                  {countLabel(purged.uploads, "upload")}.{" "}
-                  {countLabel(purged.tables_cleared ?? 0, "database table")} cleared ·{" "}
-                  {countLabel(purged.config_reset ?? 0, "configuration value")} restored to
-                  defaults.
+                  Purge complete. Removed {formatNumber(purged.sessions)} sessions ·{" "}
+                  {formatNumber(purged.events)} observations · {formatNumber(purged.tracks)} track
+                  summaries · {formatNumber(purged.points)} trajectory points ·{" "}
+                  {formatNumber(purged.calibration)} calibration snapshots ·{" "}
+                  {formatNumber(purged.artifacts)} retained artifact sets ·{" "}
+                  {formatNumber(purged.uploads)} uploads.
                 </p>
               </div>
             )}
@@ -1164,8 +1124,7 @@ export function SettingsPage() {
             {purgeArmed && (
               <div className="vault__confirm">
                 <p>
-                  Erase every persisted session, all retained media, all labels and every tuned
-                  setting, returning the application to a first-start state? This cannot be undone.
+                  Erase every persisted session and all retained media? This cannot be undone.
                 </p>
               </div>
             )}

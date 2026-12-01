@@ -17,7 +17,7 @@ import { SceneMovement } from "../components/SceneMovement";
 import { SceneSpatial } from "../components/SceneSpatial";
 import { SceneInvestigation } from "../components/SceneInvestigation";
 import { SceneQuantum } from "../components/SceneQuantum";
-import { SceneObjectAtlas } from "../components/SceneObjectAtlas";
+import { ObjectRegistry } from "../components/ObjectRegistry";
 
 const FETCH_CHUNK = 500;
 const MAX_EVENTS = 2_000;
@@ -200,13 +200,18 @@ export function SceneIntelligencePage() {
             />
           </section>
 
-          <section className="scene-registry-band" aria-label="How each object behaves in this scene">
-            <SceneObjectAtlas
-              sessionId={selectedId}
-              scene={sceneData}
+          <section className="scene-registry-band" aria-label="Tracked objects in this scene">
+            <ObjectRegistry
               tracks={tracks.data?.tracks ?? []}
-              totalTracks={tracks.data?.total ?? 0}
+              total={tracks.data?.total ?? 0}
+              sessionId={selectedId}
+              title="Tracked objects in this scene"
+              sub="Named identities · measured speed, path and worst fused level"
               events={events.data?.rows ?? null}
+              thresholds={{
+                suspicious: config.data?.anomaly.threshold_suspicious ?? null,
+                irregular: config.data?.anomaly.threshold_irregular ?? null,
+              }}
             />
           </section>
 

@@ -9,7 +9,7 @@ import {
   type TrackLevelFilter,
   type TrackSort,
 } from "../lib/tracks";
-import { formatDuration, formatNumber, countLabel } from "../lib/format";
+import { formatDuration, formatNumber } from "../lib/format";
 import { EmptyState, ErrorState, LoadingRows } from "./StateViews";
 import { LevelBadge, LevelMeter } from "./SessionBits";
 import { SearchIcon, TrackIcon } from "./icons";
@@ -159,7 +159,7 @@ export function TrackIndex({
             <span className="hint hint--flush">
               {filtered
                 ? `${visible.length} of ${formatNumber(tracks.data?.total)} matching objects`
-                : countLabel(tracks.data?.total, "tracked object")}
+                : `${formatNumber(tracks.data?.total)} tracked objects`}
               {(tracks.data?.total ?? 0) > (tracks.data?.count ?? 0)
                 ? ` · first ${formatNumber(tracks.data?.count)} loaded, refine the filter for older objects`
                 : ""}

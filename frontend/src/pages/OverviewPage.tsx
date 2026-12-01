@@ -36,7 +36,6 @@ import {
   formatResolution,
   formatUptime,
   truncateMiddle,
-  countLabel,
 } from "../lib/format";
 import type { SessionItem } from "../lib/types";
 import { appearanceLabel } from "../lib/tracks";
@@ -50,7 +49,7 @@ function surfaceState(
   if (id === "settings") return { label: "Config live", tone: "ok" };
   if (id === "studio") return { label: "Sources linked", tone: "accent" };
   if (!session) return { label: "No session", tone: "muted" };
-  if (id === "tracks") return { label: countLabel(session.counts.tracks, "track"), tone: "accent" };
+  if (id === "tracks") return { label: `${session.counts.tracks} tracks`, tone: "accent" };
   if (id === "anomalies") {
     return {
       label: `${session.counts.anomalies} events`,
@@ -80,8 +79,6 @@ export function OverviewPage() {
   } = sessionState;
   const phase = apiPhase(health);
   const online = phase === "online";
-  // The browser engine is a real runner too: it answers health/system locally.
-  const live = online || phase === "local";
   const trackList = useResource(
     (signal) => api.tracks(selectedId as string, { sort: "anomalies", limit: 50 }, signal),
     { enabled: Boolean(selectedId), key: selectedId ?? "none" },
@@ -123,10 +120,6 @@ export function OverviewPage() {
       <>
         Engine <em>reachable</em>
       </>
-    ) : phase === "local" ? (
-      <>
-        Engine <em>in this browser</em>
-      </>
     ) : phase === "offline" ? (
       <>
         Engine <em>unreachable</em>
@@ -137,29 +130,17 @@ export function OverviewPage() {
 
   const apiVersion = health.data?.version ?? system.data?.version ?? null;
   const heroLede =
-    phase === "local"
-      ? session
-        ? `Measured in this browser · ${countLabel(
+    phase === "offline"
+      ? "Analysis service unreachable."
+      : phase === "online" && session
+        ? `Answering${apiVersion ? ` on v${apiVersion}` : ""} · ${formatNumber(
             session.counts.tracks,
-            "tracked object",
-          )} and ${countLabel(elevated, "elevated row")} across ${countLabel(
+          )} tracked objects and ${formatNumber(elevated)} elevated rows across ${formatNumber(
             observations,
-            "observation",
-          )}.`
-        : "No server behind this deployment: analysis runs in this tab. Analyse a clip in Video Studio, or stop a live capture, to populate the verdicts."
-      : phase === "offline"
-        ? "Analysis service unreachable."
-        : phase === "online" && session
-          ? `Answering${apiVersion ? ` on v${apiVersion}` : ""} · ${countLabel(
-              session.counts.tracks,
-              "tracked object",
-            )} and ${countLabel(elevated, "elevated row")} across ${countLabel(
-              observations,
-              "observation",
-            )}.`
-          : phase === "online"
-            ? "Answering, but no analysis run is loaded — analyse a clip in Video Studio to populate the verdicts."
-            : "";
+          )} observations.`
+        : phase === "online"
+          ? "Answering, but no analysis run is loaded — analyse a clip in Video Studio to populate the verdicts."
+          : "";
 
   const systemLoading = system.status === "loading" && !system.data;
   const systemError = system.status === "error" ? "runtime API unreachable" : null;
@@ -194,7 +175,7 @@ export function OverviewPage() {
       />
 
       <section
-        className={`hero deck ${live ? "" : "hero--idle"} deck--${phase}`.trim()}
+        className={`hero deck ${phase !== "online" ? "hero--idle" : ""} deck--${phase}`.trim()}
         aria-labelledby="overview-state"
       >
         <div className="hero__grid">
@@ -211,18 +192,12 @@ export function OverviewPage() {
                 v{health.data?.version ?? system.data?.version ?? "—"}
               </StatusPill>
               <StatusPill
-                tone={online || phase === "local" ? "ok" : phase === "offline" ? "bad" : "muted"}
+                tone={online ? "ok" : phase === "offline" ? "bad" : "muted"}
                 size="sm"
                 dot
                 live
               >
-                {online
-                  ? "Operational"
-                  : phase === "local"
-                    ? "Browser engine"
-                    : phase === "offline"
-                      ? "Offline"
-                      : "Linking"}
+                {online ? "Operational" : phase === "offline" ? "Offline" : "Linking"}
               </StatusPill>
             </div>
             {heroLede ? <p className="hero__lede">{heroLede}</p> : null}
@@ -267,7 +242,7 @@ export function OverviewPage() {
             tracks={session?.counts.tracks ?? 0}
             observations={observations}
             elevated={elevated}
-            online={online || phase === "local"}
+            online={online}
           />
         </div>
       </section>
@@ -283,8 +258,8 @@ export function OverviewPage() {
         <MetricGrid columns={5} label="System vitals" className="vitals-grid">
           <MetricCard
             label="Uptime"
-            value={live ? formatUptime(health.data?.uptime_s) : undefined}
-            tone={live ? "ok" : "neutral"}
+            value={online ? formatUptime(health.data?.uptime_s) : undefined}
+            tone={online ? "ok" : "neutral"}
             loading={phase === "linking"}
           />
           <MetricCard
@@ -419,7 +394,7 @@ export function OverviewPage() {
               sub="Objects ranked by persisted Suspicious + Irregular rows"
               actions={
                 trackList.data ? (
-                  <span className="tag">{countLabel(trackList.data.total, "object")}</span>
+                  <span className="tag">{formatNumber(trackList.data.total)} objects</span>
                 ) : undefined
               }
             >

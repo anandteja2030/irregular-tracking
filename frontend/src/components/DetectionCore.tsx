@@ -9,7 +9,7 @@
  */
 import type { LevelCounts } from "../lib/types";
 import { LEVEL_COLOURS, LEVEL_ORDER } from "./charts";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 
 const FACES = ["front", "back", "right", "left", "top", "bottom"] as const;
 
@@ -62,7 +62,7 @@ export function DetectionCore({
       role="img"
       aria-label={
         levels
-          ? `Detection core: ${countLabel(tracks, "tracked object")} across ${formatNumber(
+          ? `Detection core: ${formatNumber(tracks)} tracked objects across ${formatNumber(
               observations,
             )} observations, ${formatNumber(elevated)} elevated`
           : "Detection core in standby, no session selected"

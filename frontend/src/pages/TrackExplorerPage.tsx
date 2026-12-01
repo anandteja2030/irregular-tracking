@@ -17,7 +17,7 @@ import { FrameInvestigator } from "../components/FrameInvestigator";
 import { LevelVerdict } from "../components/LevelVerdict";
 import { trackEvidenceSummary } from "../lib/anomalies";
 import { ArrowRightIcon, ImageIcon, TrackIcon } from "../components/icons";
-import { formatNumber, countLabel } from "../lib/format";
+import { formatNumber } from "../lib/format";
 import {
   BarList,
   LEVEL_COLOURS,
@@ -516,7 +516,7 @@ export function TrackExplorerPage() {
                     </>
                   }
                   description="All tracked objects in this run are drawn together, named and colour-coded by their worst measured level. Cyan is regular, amber is suspicious, magenta is irregular. Select any object to focus its path, observations and evidence — nothing is hidden behind a chart."
-                  status={countLabel(visibleTracks.length, "object") + " in scope"}
+                  status={`${visibleTracks.length} objects in scope`}
                   metrics={[
                     {
                       label: "Objects",
@@ -554,7 +554,7 @@ export function TrackExplorerPage() {
 
                 <Panel
                   title="Object constellation"
-                  sub={`${countLabel(constellationTracks.length, "object")} · measured centroid paths in ${width} × ${height} source coordinates`}
+                  sub={`${constellationTracks.length} objects · measured centroid paths in ${width} × ${height} source coordinates`}
                   actions={<LevelLegend />}
                   foot={
                     fleetTrajectories.status === "error" ? (
@@ -592,7 +592,7 @@ export function TrackExplorerPage() {
 
                 <Panel
                   title="Fleet roster"
-                  sub={`${countLabel(visibleTracks.length, "object")} named · click to focus one`}
+                  sub={`${formatNumber(visibleTracks.length)} objects named · click to focus one`}
                   actions={<LevelLegend />}
                 >
                   {activeId !== null && (
@@ -625,7 +625,7 @@ export function TrackExplorerPage() {
 
                 <Panel
                   title="Object map"
-                  sub={`${countLabel(visibleTracks.length, "tracked object")} · measured speed and peak fused score`}
+                  sub={`${formatNumber(visibleTracks.length)} tracked objects · measured speed and peak fused score`}
                   actions={<LevelLegend />}
                 >
                   <div className="fleet-charts">
@@ -872,9 +872,10 @@ export function TrackExplorerPage() {
                     }
                     foot={
                       <>
-                        <span className="dot dot--live" />
-                        Annotations are drawn onto every retained preview. Build a downloadable
-                        annotated recap from those frames in the panel.
+                        <span className="dot dot--warn" />
+                        {media.data
+                          ? media.data.annotated_video.reason
+                          : "No annotated video is produced by the engine; only retained preview frames exist."}
                       </>
                     }
                   >
@@ -898,7 +899,7 @@ export function TrackExplorerPage() {
           <div className="stack gap-14 track-workspace__rail">
             <Panel
               title="Track index"
-              sub={tracks.data ? `${countLabel(tracks.data.total, "object")} · measured` : "objects in session"}
+              sub={tracks.data ? `${formatNumber(tracks.data.total)} objects · measured` : "objects in session"}
               actions={tracks.refreshing ? <span className="tag">syncing</span> : undefined}
             >
               <TrackIndex

@@ -6,7 +6,7 @@ import {
   progressText,
   stageLabel,
 } from "../lib/studio";
-import { formatDuration, formatNumber, formatResolution, countLabel } from "../lib/format";
+import { formatDuration, formatNumber, formatResolution } from "../lib/format";
 import { describeError } from "../lib/api";
 import { EmptyState, ErrorState, LoadingRows } from "./StateViews";
 import { AlertIcon, AnomalyIcon, ClockIcon, PlayIcon, RadioIcon, RefreshIcon, StopIcon } from "./icons";
@@ -232,7 +232,7 @@ export function JobConsole({
               <p className="job-result__meta mono">
                 {formatNumber(job.result.frames_processed)} frames ·{" "}
                 {formatResolution(job.result.frame_width, job.result.frame_height)} ·{" "}
-                {countLabel(job.result.tracks, "track")} · {formatDuration(job.result.wall_s)} processing
+                {formatNumber(job.result.tracks)} tracks · {formatDuration(job.result.wall_s)} processing
               </p>
             </div>
             <button type="button" className="btn btn--quiet btn--sm" onClick={() => onInspect(job.session_id)}>
