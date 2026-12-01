@@ -29,10 +29,9 @@ export function LocalVisionPage() {
       <Panel title="What this page measures" variant="flat">
         <ul className="hint-list">
           <li>
-            <strong>Objects, then motion.</strong> An EfficientDet-Lite0 detector recognises 80
-            everyday COCO classes (person, chair, cup, laptop, phone, car…) and boxes them even when
-            they hold still. Alongside it, changed pixels are grouped into regions and matched to the
-            previous frame, which gives stable track ids and a measured speed.
+            <strong>Motion, not identity.</strong> A frame is compared with a running background
+            average; changed pixels are grouped into regions and matched to the previous frame, which
+            gives stable track ids without a trained model.
           </li>
           <li>
             <strong>Speed relative to this scene.</strong> After a short baseline, a track&apos;s
@@ -44,9 +43,8 @@ export function LocalVisionPage() {
             so auto-exposure does not create a screen full of false tracks.
           </li>
           <li>
-            <strong>Only measured values.</strong> A confidence, a box and a speed are reported when
-            they were measured; “Stop &amp; save” stores the motion session in this browser, and the
-            details panel never invents a value it did not observe.
+            <strong>Nothing persists.</strong> Sessions, reports, ROC curves and exports need the
+            Python service and are unavailable on this static build.
           </li>
         </ul>
       </Panel>
