@@ -16,6 +16,8 @@ import type {
   EngineConfig,
   EvaluationResponse,
   Health,
+  LabelsClearResponse,
+  LabelsWriteResponse,
   JobList,
   JobSnapshot,
   LiveFrame,
@@ -103,7 +105,7 @@ function timeoutSignal(ms: number): AbortSignal {
 interface RequestOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
-  method?: "GET" | "POST" | "PUT";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: string | FormData;
   headers?: Record<string, string>;
 }
@@ -501,6 +503,22 @@ export const api = {
     }),
   evaluation: (sessionId: string, signal?: AbortSignal) =>
     request<EvaluationResponse>(`${sessionPath(sessionId)}/evaluation`, { signal }),
+  saveLabels: (
+    sessionId: string,
+    body: { track_ids: number[]; label: "Normal" | "Anomaly" },
+    signal?: AbortSignal,
+  ) =>
+    request<LabelsWriteResponse>(`${sessionPath(sessionId)}/labels`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  clearLabels: (sessionId: string, signal?: AbortSignal) =>
+    request<LabelsClearResponse>(`${sessionPath(sessionId)}/labels`, {
+      method: "DELETE",
+      signal,
+    }),
   downloadExport: downloadSessionExport,
 
   /* ------------------------------------------------------- live camera */

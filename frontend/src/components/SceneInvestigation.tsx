@@ -4,7 +4,7 @@ import type { SceneResponse, TrackList } from "../lib/types";
 import { sceneScoredEvents, type LoadedSceneEvents } from "../lib/scene";
 import { formatNumber } from "../lib/format";
 import { classLabel, formatTrackId } from "../lib/tracks";
-import { LEVEL_COLOURS, BarList, StackedLevelBar } from "./charts";
+
 import { LevelBadge } from "./SessionBits";
 import { MetricCard, MetricGrid } from "./MetricCard";
 import { Panel } from "./Panel";
@@ -46,18 +46,11 @@ export function SceneInvestigation({
   const trackById = new Map(
     (tracks.data?.tracks ?? []).map((track) => [track.track_id, track]),
   );
-  const chartRows = positiveTracks.map((track) => {
-    const aggregate = trackById.get(track.track_id);
-    const label = classLabel(aggregate?.appearance ?? { color: null, shape: null });
-    const worst = aggregate?.observed.worst_level ?? null;
-    return {
-      key: `T${track.track_id}`,
-      label: `${formatTrackId(track.track_id)}${label ? ` · ${label}` : ""}`,
-      value: track.max_scene_score,
-      color: worst ? LEVEL_COLOURS[worst] : "var(--chart-2)",
-      hint: `${formatNumber(track.observations)} scored obs.`,
-    };
-  });
+  const scoredSamples = deviations.scene_score.samples;
+  const shareAbove20 =
+    scoredSamples > 0 ? (deviations.above_0_2 / scoredSamples) * 100 : null;
+  const shareAbove30 =
+    scoredSamples > 0 ? (deviations.above_0_3 / scoredSamples) * 100 : null;
 
   return (
     <div className="scene-investigation">
@@ -179,8 +172,12 @@ export function SceneInvestigation({
 
         <Panel
           title="Track deviations"
-          sub="Tracks with a positive maximum scene score"
-          actions={<span className="tag">{formatNumber(positiveTracks.length)} positive</span>}
+          sub="How unusual each object's scene context looked against this run's baseline"
+          actions={
+            <span className="tag">
+              {formatNumber(positiveTracks.length)} of {formatNumber(deviations.affected_tracks)} objects
+            </span>
+          }
           bodyClassName="panel__body--flush"
         >
           {tracks.status === "error" ? (
@@ -192,88 +189,146 @@ export function SceneInvestigation({
                 title="Track context unavailable"
               />
             </div>
-          ) : positiveTracks.length > 0 ? (
-            <>
-              <div className="panel__pad scene-track-chart">
-                <BarList
-                  rows={chartRows}
-                  max={1}
-                  formatValue={(value) => value.toFixed(2)}
-                  ariaLabel="Maximum scene deviation score per object"
-                />
-              </div>
-              <div className="scene-track-list">
-                {positiveTracks.map((track) => {
-                  const aggregate = trackById.get(track.track_id);
-                  const worst = aggregate?.observed.worst_level ?? null;
-                  const label = classLabel(
-                    aggregate?.appearance ?? { color: null, shape: null },
-                  );
-                  const observations = aggregate?.observed.observations ?? null;
-                  const elevated = aggregate?.observed.anomalies ?? null;
-                  const share =
-                    observations && elevated !== null
-                      ? ((elevated / Math.max(observations, 1)) * 100).toFixed(1)
-                      : null;
-                  return (
-                    <Link
-                      className={`scene-track-row ${
-                        worst ? `scene-track-row--${worst.toLowerCase()}` : ""
-                      }`.trim()}
-                      key={track.track_id}
-                      to={trackUrl(sessionId, track.track_id)}
-                    >
-                      <span className="scene-track-row__glyph">
-                        <TrackIcon width={13} height={13} />
-                      </span>
-                      <span className="scene-track-row__body">
-                        <span className="scene-track-row__head">
-                          <span className="mono">{formatTrackId(track.track_id)}</span>
-                          {label && <span className="scene-track-row__class">{label}</span>}
-                        </span>
-                        <span className="scene-track-row__meta">
-                          {aggregate && observations !== null && elevated !== null
-                            ? `${formatNumber(elevated)} elevated of ${formatNumber(
-                                observations,
-                              )} observations (${share}%) · ${
-                                worst === "Normal"
-                                  ? "below the sustained-evidence verdict bar"
-                                  : `verdict ${worst}`
-                              }`
-                            : `${formatNumber(
-                                track.observations,
-                              )} scene-scored observations · verdict level not retained`}
-                        </span>
-                        {aggregate && (
-                          <span className="scene-track-row__levels">
-                            <StackedLevelBar levels={aggregate.observed.levels} height={6} />
-                          </span>
-                        )}
-                      </span>
-                      <span className="scene-track-row__score mono">
-                        <span className="scene-track-row__meter" aria-hidden="true">
-                          <span
-                            className="scene-track-row__meter-fill"
-                            style={{ width: `${scoreWidth(track.max_scene_score)}%` }}
-                          />
-                        </span>
-                        max {track.max_scene_score.toFixed(3)}
-                      </span>
-                      <ArrowRightIcon width={11} height={11} />
-                    </Link>
-                  );
-                })}
-              </div>
-            </>
           ) : (
-            <div className="panel__pad">
-              <EmptyState
-                compact
-                title="No track deviations"
-                body="No track has a positive persisted scene score in this run. The threshold summary above remains available."
-                glyph={<TrackIcon width={17} height={17} />}
-              />
-            </div>
+            <>
+              <div className="dev-explainer">
+                <p className="dev-explainer__lead">
+                  The <strong>scene score</strong> measures how much the surroundings and appearance
+                  around an object differ from this run's calibrated scene baseline. It is not the
+                  object's speed or heading, and it is not the fused anomaly score. It runs from{" "}
+                  <span className="mono">0</span> (matches the baseline) to{" "}
+                  <span className="mono">1</span> (strongly atypical).
+                </p>
+                <ul className="dev-explainer__rules">
+                  <li>
+                    <span className="mono">0.20</span> — unusual enough to review. This run has{" "}
+                    {formatNumber(deviations.above_0_2)} observations at or above it
+                    {shareAbove20 === null ? "" : ` (${shareAbove20.toFixed(1)}% of scored observations)`}.
+                  </li>
+                  <li>
+                    <span className="mono">0.30</span> — a strong scene deviation. This run has{" "}
+                    {formatNumber(deviations.above_0_3)} observations at or above it
+                    {shareAbove30 === null ? "" : ` (${shareAbove30.toFixed(1)}%)`}.
+                  </li>
+                  <li>
+                    A scene score alone does not make an event Suspicious or Irregular — that verdict
+                    comes from the fused score. It is one input to it, so treat this table as context,
+                    not a second verdict.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="dev-stats">
+                <div className="dev-stat">
+                  <span className="dev-stat__label">Scored observations</span>
+                  <span className="dev-stat__value mono">{formatNumber(scoredSamples)}</span>
+                </div>
+                <div className="dev-stat">
+                  <span className="dev-stat__label">Mean scene score</span>
+                  <span className="dev-stat__value mono">
+                    {formatNumber(deviations.scene_score.mean, 3)}
+                  </span>
+                </div>
+                <div className="dev-stat">
+                  <span className="dev-stat__label">Peak scene score</span>
+                  <span className="dev-stat__value mono">
+                    {formatNumber(deviations.scene_score.max, 3)}
+                  </span>
+                </div>
+                <div className="dev-stat">
+                  <span className="dev-stat__label">Objects with deviations</span>
+                  <span className="dev-stat__value mono">
+                    {formatNumber(deviations.affected_tracks)}
+                  </span>
+                </div>
+              </div>
+
+              {positiveTracks.length > 0 ? (
+                <div className="dev-table-wrap">
+                  <table className="dev-table">
+                    <caption className="sr-only">
+                      Per-object peak scene deviation, scored observations, elevated events and
+                      verdict for the objects with a positive scene score
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Object</th>
+                        <th scope="col">Peak scene score</th>
+                        <th scope="col">Scored obs.</th>
+                        <th scope="col">Elevated</th>
+                        <th scope="col">Verdict</th>
+                        <th scope="col">
+                          <span className="sr-only">Open track</span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {positiveTracks.map((track) => {
+                        const aggregate = trackById.get(track.track_id);
+                        const worst = aggregate?.observed.worst_level ?? null;
+                        const label = classLabel(
+                          aggregate?.appearance ?? { color: null, shape: null },
+                        );
+                        const elevated = aggregate?.observed.anomalies ?? null;
+                        return (
+                          <tr key={track.track_id}>
+                            <td>
+                              <Link className="dev-table__object" to={trackUrl(sessionId, track.track_id)}>
+                                <TrackIcon width={12} height={12} />
+                                <span className="mono">{formatTrackId(track.track_id)}</span>
+                                {label && <span className="dev-table__class">{label}</span>}
+                              </Link>
+                            </td>
+                            <td>
+                              <span className="dev-table__score">
+                                <span className="dev-meter" aria-hidden="true">
+                                  <span
+                                    className="dev-meter__fill"
+                                    style={{ width: `${scoreWidth(track.max_scene_score)}%` }}
+                                  />
+                                </span>
+                                <span className="mono">{track.max_scene_score.toFixed(3)}</span>
+                              </span>
+                            </td>
+                            <td className="mono">{formatNumber(track.observations)}</td>
+                            <td className="mono">
+                              {elevated === null ? (
+                                <span className="dim">not retained</span>
+                              ) : (
+                                <>
+                                  {formatNumber(elevated)}{" "}
+                                  <span className="dim">/ {formatNumber(aggregate?.observed.observations)}</span>
+                                </>
+                              )}
+                            </td>
+                            <td>{worst ? <LevelBadge level={worst} /> : <span className="dim">—</span>}</td>
+                            <td className="dev-table__open">
+                              <Link to={trackUrl(sessionId, track.track_id)} aria-label={`Open track ${track.track_id}`}>
+                                <ArrowRightIcon width={11} height={11} />
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                  <p className="dev-table__note">
+                    Showing the {formatNumber(positiveTracks.length)} object
+                    {positiveTracks.length === 1 ? "" : "s"} with the highest peak scene score.
+                    Open a track for its full observation history.
+                  </p>
+                </div>
+              ) : (
+                <div className="panel__pad">
+                  <EmptyState
+                    compact
+                    title="No track deviations"
+                    body="No object has a positive persisted scene score in this run, so every observed scene context matched the baseline. The threshold summary above remains available."
+                    glyph={<TrackIcon width={17} height={17} />}
+                  />
+                </div>
+              )}
+            </>
           )}
         </Panel>
       </div>

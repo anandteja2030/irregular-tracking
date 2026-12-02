@@ -198,7 +198,8 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
       context.fillStyle = colour;
       context.fill();
       context.setLineDash([]);
-      const label = `T${String(track.track_id).padStart(2, "0")} · ${levelShort(track.level)} · ${track.scores.fused.toFixed(2)}${isCandidate ? " · CAND" : ""}`;
+      const kind = track.class_name ?? levelShort(track.level);
+      const label = `T${String(track.track_id).padStart(2, "0")} · ${kind} · ${track.scores.fused.toFixed(2)}${isCandidate ? " · CAND" : ""}`;
       context.font = `600 ${Math.round(13 * scale)}px "JetBrains Mono", ui-monospace, monospace`;
       const measured = context.measureText(label).width;
       const padX = 5 * scale;
@@ -738,7 +739,9 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
                 .sort((a, b) => b.scores.fused - a.scores.fused)
                 .map((track) => ({
                   key: String(track.track_id),
-                  label: `T${String(track.track_id).padStart(2, "0")} · ${track.color ?? "—"}`,
+                  label: `T${String(track.track_id).padStart(2, "0")} · ${
+                    track.class_name ?? track.color ?? "—"
+                  }`,
                   value: track.scores.fused,
                   color: LEVEL_COLOURS[track.level],
                 }))}
@@ -773,8 +776,21 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
                         T{String(track.track_id).padStart(2, "0")}
                       </span>
                       <LevelBadge level={track.level} />
-                      <span className="tag">{track.color ?? "colour —"}</span>
-                      <span className="tag">{track.shape ?? "shape —"}</span>
+                      {track.class_name ? (
+                        <>
+                          <span className="tag tag--ok">{track.class_name}</span>
+                          {typeof track.confidence === "number" ? (
+                            <span className="tag" title="Measured detector confidence">
+                              {Math.round(track.confidence * 100)}%
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <>
+                          <span className="tag">{track.color ?? "colour —"}</span>
+                          <span className="tag">{track.shape ?? "shape —"}</span>
+                        </>
+                      )}
                       <span
                         className={`tag tag--${track.confirmed === false ? "warn" : "ok"}`}
                         title="Frames this identity has been observed in"

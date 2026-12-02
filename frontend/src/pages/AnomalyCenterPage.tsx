@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useSession } from "../app/SessionProvider";
 import { api } from "../lib/api";
@@ -67,6 +67,7 @@ export function AnomalyCenterPage() {
   const [linkedEventId, setLinkedEventId] = useState<number | null>(() =>
     eventParam(linkedParam),
   );
+  const autoSelected = useRef<string | null>(null);
   const sessionKey = selectedId ?? "none";
 
   const summary = useResource(
@@ -111,6 +112,20 @@ export function AnomalyCenterPage() {
     }
     setLinkedEventId(null);
   }, [linkedEventId, events.data]);
+
+  // Keep the investigation panel populated: on a fresh session with no linked
+  // event, open the newest elevated event once. A selected event from the URL
+  // always wins, and a later manual choice is never overridden.
+  useEffect(() => {
+    if (!events.data || linkedParam !== null || linkedEventId !== null) return;
+    if (autoSelected.current === sessionKey) return;
+    const rows = events.data.rows;
+    if (rows.length === 0) return;
+    autoSelected.current = sessionKey;
+    setSelectedEventId(
+      rows.reduce((newest, event) => (event.frame > newest.frame ? event : newest)).event_id,
+    );
+  }, [events.data, linkedParam, linkedEventId, sessionKey]);
 
   useEffect(() => {
     if (selectedEventId === null) return;

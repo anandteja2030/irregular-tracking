@@ -207,6 +207,7 @@ class TrackingPipeline:
             "color": obj.color,
             "shape": obj.shape,
             "class_name": obj.class_name,
+            "confidence": round(float(getattr(obj, "confidence", 0.0)), 3),
             "speed_px_s": round(snap.speed_px_s, 1),
             "direction_deg": (None if snap.direction_deg is None
                               else round(snap.direction_deg, 1)),

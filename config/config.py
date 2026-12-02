@@ -70,7 +70,9 @@ class DetectorConfig:
     min_box_px: int = 24           # reject boxes smaller than this per side
     max_box_fraction: float = 0.60  # reject a single box covering most frames
     max_detections: int = 40
-    classes: tuple = ("person", "bicycle", "car", "motorcycle", "bus", "truck")
+    # Empty means "every class the model knows" (all 80 COCO names). Set a
+    # subset to restrict tracking to those classes only.
+    classes: tuple = ()
 
 
 @dataclass

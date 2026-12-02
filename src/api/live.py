@@ -114,6 +114,10 @@ def _track_payload(entry: dict) -> dict:
         "centroid": [round(cx, 1), round(cy, 1)],
         "color": entry.get("color"),
         "shape": entry.get("shape"),
+        # Real detector class ("person", "car", "laptop", ...) when the COCO
+        # detector is running; None for a colour/motion-only candidate.
+        "class_name": entry.get("class_name"),
+        "confidence": entry.get("confidence"),
         "level": entry["level"],
         "scores": {
             "fused": round(float(entry["fused_score"]), 3),
@@ -155,10 +159,14 @@ class LiveSession:
         self.state = LIVE
         self.lock = threading.RLock()
         # A webcam sees arbitrary, often unsaturated objects, so live sessions
-        # add moving-foreground detection on top of the colour path. The rest
-        # of the pipeline (tracker, calibration, fusion, explanations) is the
-        # same engine a file run uses.
-        self.pipeline = TrackingPipeline(session=session_id, motion_augment=True)
+        # run the pretrained COCO detector: every recognised object is tracked
+        # by name, including objects that never move (a chair, a cup, a
+        # monitor). Motion augmentation stays on as the fallback candidate
+        # source for the first frames before the detector reports, and when the
+        # model files are unavailable. The rest of the pipeline (tracker,
+        # calibration, fusion, explanations) is the same engine a file run uses.
+        self.pipeline = TrackingPipeline(session=session_id, motion_augment=True,
+                                         use_object_detector=True)
         self.rows: list[dict] = []
         self.previews: list[PreviewFrame] = []
         self.frame_idx = 0

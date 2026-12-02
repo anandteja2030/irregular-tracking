@@ -91,7 +91,9 @@ class YoloObjectDetector:
         self._net.setInput(blob)
         outputs = self._net.forward(self._out_layers)
 
-        allowed = {name.lower(): name for name in self.cfg.classes}
+        # An empty allow-list means every COCO class the model knows is a
+        # real object worth tracking; a non-empty one restricts it.
+        allowed = {name.lower() for name in self.cfg.classes}
         boxes: list[list[int]] = []
         confidences: list[float] = []
         class_names: list[str] = []
@@ -105,7 +107,7 @@ class YoloObjectDetector:
                 if class_id >= len(self._names):
                     continue
                 name = self._names[class_id].lower()
-                if name not in allowed:
+                if allowed and name not in allowed:
                     continue
                 cx, cy = float(row[0]) * w, float(row[1]) * h
                 bw, bh = float(row[2]) * w, float(row[3]) * h

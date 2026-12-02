@@ -34,6 +34,7 @@ class Track:
     color: str | None = None
     shape: str = "unknown"
     class_name: str | None = None      # detected object class ("car", "truck", ...)
+    confidence: float = 0.0            # decayed peak detector confidence
     class_votes: dict = field(default_factory=dict)
     hits: int = 0                      # consecutive matched frames (debounce)
     misses: int = 0                    # consecutive unmatched (coasting) frames
@@ -76,6 +77,7 @@ class TrackedObject:
     trajectory: list[tuple[int, float, float]]
     confirmed: bool
     misses: int
+    confidence: float = 0.0
 
 
 class TrackManager:
@@ -95,6 +97,7 @@ class TrackManager:
                        measurement_noise=self.cfg.kalman_measurement_noise)
         t = Track(id=self._next_id, kf=kf, color=det.color, shape=det.shape,
                   class_name=det.class_name,
+                  confidence=float(det.confidence),
                   hits=1, misses=0, first_frame=frame_idx, last_frame=frame_idx)
         if det.class_name:
             t.class_votes[det.class_name] = 1
@@ -158,6 +161,9 @@ class TrackManager:
                     # renaming a whole track.
                     t.class_votes[d.class_name] = t.class_votes.get(d.class_name, 0) + 1
                     t.class_name = max(t.class_votes.items(), key=lambda kv: kv[1])[0]
+                    # Confidence decays slowly so one weak frame cannot make a
+                    # well-seen object look uncertain.
+                    t.confidence = round(max(t.confidence * 0.85, float(d.confidence)), 3)
                 t.shape = d.shape
                 t.hits += 1
                 t.misses = 0
@@ -214,6 +220,7 @@ class TrackManager:
             trajectory=list(t.positions),
             confirmed=t.confirmed,
             misses=t.misses,
+            confidence=t.confidence,
         )
 
     def is_id_taken(self, tid: int) -> bool:

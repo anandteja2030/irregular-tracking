@@ -8,6 +8,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Panel } from "../components/Panel";
 import { MetricCard, MetricGrid } from "../components/MetricCard";
 import { SectionHeader } from "../components/SectionHeader";
+import { LabelStudio } from "../components/LabelStudio";
 import { ReportGuide } from "../components/ReportGuide";
 import { ResultsDashboard } from "../components/ResultsDashboard";
 import { StatusPill, type StatusTone } from "../components/StatusPill";
@@ -586,9 +587,9 @@ export function EvaluationPage() {
         <p className="note-line note-line--wrap">
           <span className="dot dot--warn" />
           <span>
-            Label curation is not wired into this console yet, so this surface is
-            read-only. An unlabeled session is reported as unlabeled — never as a
-            zero score.
+            Label the run in “Label this run” on the right: choose Normal or Anomaly
+            per object and the scores are recomputed. An unlabeled session is
+            reported as unlabeled — never as a zero score.
           </span>
         </p>
       </div>
@@ -912,6 +913,21 @@ export function EvaluationPage() {
                 body="Ground-truth rows are matched to a session's observations by frame and track."
                 glyph={<LayersIcon width={17} height={17} />}
               />
+            )}
+          </Panel>
+
+          <Panel
+            title="Label this run"
+            sub="Curated ground truth · written only by your choice"
+            actions={<span className="tag mono">writes labels</span>}
+          >
+            {selectedId ? (
+              <LabelStudio sessionId={selectedId} onChanged={evaluation.reload} />
+            ) : (
+              <p className="note-line">
+                <span className="dot" />
+                Select a session to label its objects.
+              </p>
             )}
           </Panel>
 

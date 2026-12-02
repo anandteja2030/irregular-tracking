@@ -267,6 +267,18 @@ export function FrameInvestigator({
     setFocusNote(null);
   };
 
+  /** Jump to the retained preview nearest a source frame (or the exact one). */
+  const jumpToFrame = (target: number) => {
+    const retained = frames.findIndex((entry) => entry.frame === target);
+    if (retained >= 0) {
+      goTo(retained);
+      return;
+    }
+    const nearest = nearestFrame(frames.map((entry) => entry.frame), target);
+    const index = nearest === null ? -1 : frames.findIndex((entry) => entry.frame === nearest);
+    if (index >= 0) goTo(index);
+  };
+
   const frameEvents = frame
     ? (events ?? []).filter((event) => event.frame === frame.frame)
     : [];
@@ -299,6 +311,18 @@ export function FrameInvestigator({
     // readingEvents derives from events, frame and focusEvent
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [events, frame?.frame, focusEvent?.event_id]);
+
+  // A retained preview is often between elevated events. When the shown frame
+  // carries none, offer the closest events so the reading is still reachable
+  // without guessing which frame to step to.
+  const nearbyEvents = useMemo(() => {
+    if (!frame || !events || events.length === 0) return [];
+    const target = frame.frame;
+    return [...events]
+      .filter((event) => event.frame !== target)
+      .sort((a, b) => Math.abs(a.frame - target) - Math.abs(b.frame - target))
+      .slice(0, 3);
+  }, [events, frame]);
 
   const frameTrackIds = [...new Set(readingEvents.map((event) => event.track_id))].slice(0, 4);
   const frameTrackKey = frameTrackIds.join(",");
@@ -504,11 +528,43 @@ export function FrameInvestigator({
               ))}
             </ul>
           ) : (
-            <p className="hint hint--flush">
-              {eventTotal === 0
-                ? "No elevated events were loaded for this view, so no frame carries event evidence."
-                : `No elevated event falls on this exact frame in the ${formatNumber(loadedEvents)} loaded events.`}
-            </p>
+            <>
+              <p className="hint hint--flush">
+                {eventTotal === 0
+                  ? "No elevated events were loaded for this view, so no frame carries event evidence."
+                  : `No elevated event falls on this exact frame in the ${formatNumber(loadedEvents)} loaded events.`}
+              </p>
+              {nearbyEvents.length > 0 && frame && (
+                <div className="event-nearby">
+                  <p className="event-nearby__title">Nearest elevated events</p>
+                  <ul className="event-nearby__list">
+                    {nearbyEvents.map((event) => (
+                      <li key={event.event_id}>
+                        <button
+                          type="button"
+                          className="event-nearby__row"
+                          onClick={() => jumpToFrame(event.frame)}
+                          aria-label={`Show frame ${event.frame} for event ${event.event_id}`}
+                        >
+                          <LevelBadge level={event.level} />
+                          <span className="mono">E{event.event_id}</span>
+                          <span className="mono">T{String(event.track_id).padStart(2, "0")}</span>
+                          <span className="mono">F{event.frame}</span>
+                          <span className="event-nearby__distance mono">
+                            {Math.abs(event.frame - frame.frame)}f away
+                          </span>
+                          <Score value={event.scores.fused} />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="event-nearby__note">
+                    A retained preview is shown for the closest available frame when the
+                    event's exact frame was not kept.
+                  </p>
+                </div>
+              )}
+            </>
           )}
           {eventTotal > loadedEvents && (
             <p className="hint">

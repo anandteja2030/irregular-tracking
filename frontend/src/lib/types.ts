@@ -508,6 +508,8 @@ export interface LiveTrack {
   color: string | null;
   shape: string | null;
   class_name?: string | null;
+  /** Detector confidence for class_name (0–1); null for colour candidates. */
+  confidence?: number | null;
   level: Level;
   scores: { fused: number; rule: number; ml: number; scene: number };
   speed_px_s: number | null;
@@ -741,4 +743,16 @@ export interface EvaluationResponse {
   label_counts: Record<string, number>;
   predicted_positive: number;
   positive_rule: string;
+}
+
+export interface LabelsWriteResponse {
+  session: string;
+  saved: number;
+  evaluation: EvaluationResponse;
+}
+
+export interface LabelsClearResponse {
+  session: string;
+  cleared: number;
+  evaluation: EvaluationResponse;
 }
