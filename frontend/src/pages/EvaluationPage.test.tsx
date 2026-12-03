@@ -215,6 +215,14 @@ function mockFetch(
         }),
       );
     }
+    if (/\/sessions\/[^/]+\/report$/.test(url)) {
+      return Promise.resolve(
+        new Response(
+          "# Session Analysis Report\n\n## 1. Input & processing\n\n| Metric | Value |\n| --- | --- |\n| Frames processed | 40 |\n\n- Distinct tracks: **3**\n",
+          { status: 200, headers: { "Content-Type": "text/markdown; charset=utf-8" } },
+        ),
+      );
+    }
     if (url.includes(`/sessions/${LABELED}/report?download=true`)) {
       if (options.reportFailure) {
         return Promise.resolve(json({ error: { code: "internal", message: "Report generation failed." } }, 500));
@@ -375,6 +383,12 @@ describe("evaluation and reports", () => {
     mockFetch();
     renderPage(UNLABELED);
 
+    // An unlabelled run opens on its report, which exists without labels.
+    expect(await screen.findByText("Session Analysis Report")).toBeTruthy();
+    expect(screen.getByText(/Frames processed/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Agreement/ }));
+
     expect(await screen.findByText("No ground-truth labels")).toBeTruthy();
     expect(screen.getByText(/No ground-truth labels were found/)).toBeTruthy();
     expect(screen.queryByText("Accuracy")).toBeNull();
@@ -464,6 +478,9 @@ describe("evaluation and reports", () => {
       target: { value: UNLABELED },
     });
 
+    expect(await screen.findByText("Session Analysis Report")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Agreement/ }));
+
     expect(await screen.findByText("No ground-truth labels")).toBeTruthy();
     expect(screen.queryByText("Accuracy")).toBeNull();
     expect(screen.getByLabelText("Evaluation session")).toHaveProperty("value", UNLABELED);
@@ -479,6 +496,9 @@ describe("evaluation and reports", () => {
   it("shows an unmeasurable coverage and an explicit empty export state", async () => {
     mockFetch();
     renderPage(EMPTY);
+
+    expect(await screen.findByText("Session Analysis Report")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Agreement/ }));
 
     expect(await screen.findByText("No ground-truth labels")).toBeTruthy();
     expect(screen.getByText("coverage not measurable")).toBeTruthy();

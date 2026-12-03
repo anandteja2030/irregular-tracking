@@ -10,6 +10,7 @@ import { MetricCard, MetricGrid } from "../components/MetricCard";
 import { SectionHeader } from "../components/SectionHeader";
 import { LabelStudio } from "../components/LabelStudio";
 import { ReportGuide } from "../components/ReportGuide";
+import { SessionReport } from "../components/SessionReport";
 import { ResultsDashboard } from "../components/ResultsDashboard";
 import { StatusPill, type StatusTone } from "../components/StatusPill";
 import { EmptyState, ErrorState, LoadingRows } from "../components/StateViews";
@@ -222,10 +223,12 @@ export function EvaluationPage() {
   const matrix = confusionMatrix(metrics);
   const auc = rocAuc(metrics);
   const [downloads, setDownloads] = useState<DownloadMap>(INITIAL_DOWNLOADS);
+  const [chosenView, setChosenView] = useState<"agreement" | "report" | null>(null);
   const controllers = useRef<Partial<Record<SessionDownloadKind, AbortController>>>({});
 
   useEffect(() => {
     setDownloads(INITIAL_DOWNLOADS);
+    setChosenView(null);
     for (const controller of Object.values(controllers.current)) controller?.abort();
     controllers.current = {};
   }, [selectedId]);
@@ -297,6 +300,11 @@ export function EvaluationPage() {
               : state === "insufficient"
                 ? { tone: "warn", label: "Insufficient classes" }
                 : { tone: "warn", label: "Metrics unavailable" };
+
+  // An unlabelled run has no agreement to measure, so the report — real content
+  // for any persisted run — is shown until the user picks a view.
+  const view: "agreement" | "report" =
+    chosenView ?? (state === "no_labels" ? "report" : "agreement");
 
   const normalLabels = data?.label_counts?.Normal ?? 0;
   const anomalyLabels = data?.label_counts?.Anomaly ?? 0;
@@ -772,6 +780,49 @@ export function EvaluationPage() {
         ]}
       />
 
+      <nav className="eval-viewswitch" aria-label="Evaluation view">
+        <button
+          type="button"
+          className={`eval-viewswitch__button ${view === "agreement" ? "is-active" : ""}`.trim()}
+          aria-pressed={view === "agreement"}
+          onClick={() => setChosenView("agreement")}
+        >
+          Agreement
+          <span className="eval-viewswitch__hint mono">
+            {state === "ready" ? "measured" : "needs labels"}
+          </span>
+        </button>
+        <button
+          type="button"
+          className={`eval-viewswitch__button ${view === "report" ? "is-active" : ""}`.trim()}
+          aria-pressed={view === "report"}
+          onClick={() => setChosenView("report")}
+        >
+          Run report
+          <span className="eval-viewswitch__hint mono">always available</span>
+        </button>
+      </nav>
+
+      {view === "report" ? (
+        <>
+          {state !== "ready" && selectedId ? (
+            <div className="eval-report-note">
+              <span>
+                This report covers what the engine measured. Agreement scores
+                additionally need Normal and Anomaly labels matched to this run.
+              </span>
+              <button
+                type="button"
+                className="btn btn--quiet btn--sm"
+                onClick={() => setChosenView("agreement")}
+              >
+                Label this run
+              </button>
+            </div>
+          ) : null}
+          <SessionReport sessionId={selectedId ?? ""} />
+        </>
+      ) : (
       <div
         className={`layout-split eval-layout ${
           state === "ready" ? "" : "eval-layout--stacked"
@@ -1020,6 +1071,7 @@ export function EvaluationPage() {
           </Panel>
         </div>
       </div>
+      )}
 
       <ResultsDashboard sessionId={selectedId ?? ""} title="Results dashboard" />
 

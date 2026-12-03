@@ -293,6 +293,47 @@ export async function downloadSessionExport(
   };
 }
 
+/** Read the server-rendered markdown report without triggering a download,
+ * so the page can show the report itself instead of only offering a file. */
+export async function fetchSessionReport(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const budget = timeoutSignal(60_000);
+  const combined =
+    signal && typeof AbortSignal !== "undefined" && "any" in AbortSignal
+      ? AbortSignal.any([signal, budget])
+      : budget;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${sessionPath(sessionId)}/report`, {
+      headers: { Accept: "text/markdown" },
+      signal: combined,
+    });
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    throw new ApiError(
+      0,
+      "network_error",
+      "The report could not reach the analysis service.",
+      cause,
+    );
+  }
+
+  const text = await response.text();
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = JSON.parse(text) as unknown;
+    } catch {
+      payload = null;
+    }
+    throw errorFromPayload(response.status, payload, response.statusText);
+  }
+  return text;
+}
+
 /**
  * Uploads go through XMLHttpRequest instead of fetch: only XHR reports
  * upload progress, and the bar must reflect bytes actually sent.
@@ -520,6 +561,8 @@ export const api = {
       signal,
     }),
   downloadExport: downloadSessionExport,
+  sessionReport: (sessionId: string, signal?: AbortSignal) =>
+    fetchSessionReport(sessionId, signal),
 
   /* ------------------------------------------------------- live camera */
   liveStart: (signal?: AbortSignal) =>
