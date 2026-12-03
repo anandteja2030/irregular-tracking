@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, describeError } from "../lib/api";
+import { api, ApiError, describeError } from "../lib/api";
 import type { Level, LiveFrame, LiveStopResult, LiveTrack } from "../lib/types";
 import {
   DEFAULT_LIVE_FILTERS,
@@ -292,10 +292,28 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
     } catch (caught) {
       clearTimer();
       stopCamera();
+      if (caught instanceof ApiError && caught.code === "live_not_found") {
+        // The server no longer holds this capture (it restarted or its data was
+        // reset). Keeping the dead id would fail every later frame, so drop it
+        // and return to idle where a fresh capture can be started.
+        liveIdRef.current = null;
+        onActiveChange?.(false);
+        setFrame(null);
+        setElapsed(0);
+        setHistory([]);
+        setHiddenNow([]);
+        setSuppressedTotals({ candidate: 0, score: 0, size: 0 });
+        lastFrameRef.current = null;
+        setError(
+          "The engine restarted, so this capture no longer exists and its frames were not saved. Start a new capture.",
+        );
+        setPhase("idle");
+        return;
+      }
       setError(describeError(caught));
       setPhase("error");
     }
-  }, [clearTimer, drawOverlay, stopCamera]);
+  }, [clearTimer, drawOverlay, onActiveChange, stopCamera]);
 
   const start = useCallback(async () => {
     setPhase("starting");
@@ -367,6 +385,16 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
       onActiveChange?.(false);
       onFinished(result.session.session_id);
     } catch (caught) {
+      if (caught instanceof ApiError && caught.code === "live_not_found") {
+        liveIdRef.current = null;
+        stopCamera();
+        setError(
+          "The engine restarted before this capture was saved, so it was lost. Start a new capture.",
+        );
+        setPhase("idle");
+        onActiveChange?.(false);
+        return;
+      }
       setError(describeError(caught));
       setPhase("error");
       onActiveChange?.(false);

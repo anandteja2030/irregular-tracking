@@ -315,6 +315,19 @@ export function EvaluationPage() {
     </ol>
   );
 
+  // In an unscored state the label controls sit inside the message that asks
+  // for labels; a side panel below the fold is easy to miss and makes the page
+  // look like a dead end.
+  const inlineLabeller = selectedId ? (
+    <div className="eval-label-inline">
+      <SectionHeader
+        title="Label objects to score this run"
+        meta="stored per object · two classes needed"
+      />
+      <LabelStudio sessionId={selectedId} onChanged={evaluation.reload} />
+    </div>
+  ) : null;
+
   let evaluationBody: React.ReactNode;
   if (!selectedId) {
     evaluationBody = (
@@ -538,6 +551,7 @@ export function EvaluationPage() {
           </div>
         </div>
         {scorePath}
+        {inlineLabeller}
         <div className="eval-unavailable" role="status">
           <AlertIcon width={15} height={15} />
           <div>
@@ -584,12 +598,13 @@ export function EvaluationPage() {
           </div>
         </div>
         {scorePath}
+        {inlineLabeller}
         <p className="note-line note-line--wrap">
           <span className="dot dot--warn" />
           <span>
-            Label the run in “Label this run” on the right: choose Normal or Anomaly
-            per object and the scores are recomputed. An unlabeled session is
-            reported as unlabeled — never as a zero score.
+            Choose Normal or Anomaly for one object of each class above and the
+            scores are recomputed immediately. An unlabeled session is reported as
+            unlabeled — never as a zero score.
           </span>
         </p>
       </div>
@@ -916,20 +931,22 @@ export function EvaluationPage() {
             )}
           </Panel>
 
-          <Panel
-            title="Label this run"
-            sub="Curated ground truth · written only by your choice"
-            actions={<span className="tag mono">writes labels</span>}
-          >
-            {selectedId ? (
-              <LabelStudio sessionId={selectedId} onChanged={evaluation.reload} />
-            ) : (
-              <p className="note-line">
-                <span className="dot" />
-                Select a session to label its objects.
-              </p>
-            )}
-          </Panel>
+          {(state === "ready" || !selectedId) && (
+            <Panel
+              title="Label this run"
+              sub="Curated ground truth · written only by your choice"
+              actions={<span className="tag mono">writes labels</span>}
+            >
+              {selectedId ? (
+                <LabelStudio sessionId={selectedId} onChanged={evaluation.reload} />
+              ) : (
+                <p className="note-line">
+                  <span className="dot" />
+                  Select a session to label its objects.
+                </p>
+              )}
+            </Panel>
+          )}
 
           <Panel title="Investigate" sub="Continue from this evaluation">
             {!selected ? (

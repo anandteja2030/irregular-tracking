@@ -2560,6 +2560,23 @@ button:focus-visible,
   min-width: 0;
 }
 
+/* The label controls sit in the message that asks for labels, so an unscored
+   run offers the fix where the problem is reported. */
+.eval-label-inline {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid rgba(120, 190, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(12, 24, 44, 0.45);
+}
+
+@media (max-width: 900px) {
+  .eval-label-inline {
+    padding: 12px;
+  }
+}
+
 .score-path {
   display: grid;
   gap: 1px;

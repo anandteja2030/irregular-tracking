@@ -19,13 +19,18 @@ const extraHosts = (process.env.PREVIEW_HOST ?? "")
   .map((host) => host.trim())
   .filter(Boolean);
 
+// Cloud preview hosts are reissued on every restart. Allowing the preview
+// domains by default means a rotated hostname can never reject the page or its
+// /api proxy with a 403 (which the console reports as "API OFFLINE").
+const CLOUD_PREVIEW_HOSTS = [".freebuff.site", ".agent37.app"];
+
 export default defineConfig({
   plugins: [react()],
   server: {
     host: "0.0.0.0",
     port: Number(process.env.PORT ?? 5173),
     strictPort: true,
-    allowedHosts: ["localhost", "127.0.0.1", ...extraHosts],
+    allowedHosts: ["localhost", "127.0.0.1", ...CLOUD_PREVIEW_HOSTS, ...extraHosts],
     proxy: {
       "/api": {
         target: apiTarget,
