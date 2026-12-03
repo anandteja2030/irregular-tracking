@@ -408,6 +408,8 @@ def evaluation_payload(session: str) -> dict:
         "predicted_positive": sum(1 for row in rows
                                   if predicted_positive(row["level"])),
         "positive_rule": "Suspicious or Irregular counts as a positive prediction",
+        "roc_curve": outcome.extras.get("roc_curve") or [],
+        "roc_score_source": outcome.extras.get("roc_score_source"),
     }
 
 

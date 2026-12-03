@@ -678,8 +678,13 @@ export interface EvaluationMetrics {
   fpr: number;
   accuracy: number;
   n_labeled: number;
-  /** Reserved for an API that exposes ranked scores. Current API omits it. */
+  /** ROC-AUC of the ranked fused score; null when no ranked scores exist. */
   roc_auc?: number | null;
+}
+
+export interface RocPoint {
+  fpr: number;
+  tpr: number;
 }
 
 /** Measured counts returned by the explicit data purge. */
@@ -743,6 +748,9 @@ export interface EvaluationResponse {
   label_counts: Record<string, number>;
   predicted_positive: number;
   positive_rule: string;
+  /** Measured ROC operating points, absent when scores cannot be ranked. */
+  roc_curve?: RocPoint[];
+  roc_score_source?: string | null;
 }
 
 export interface LabelsWriteResponse {

@@ -755,11 +755,11 @@ def evaluation_observations(session: str) -> list[dict]:
         if conn is None or not _has_table(conn, "track_events"):
             return []
         rows = conn.execute(
-            "SELECT frame_idx, track_id, level FROM track_events"
+            "SELECT frame_idx, track_id, level, fused_score FROM track_events"
             " WHERE session = ? ORDER BY frame_idx, track_id",
             (session,)).fetchall()
     return [{"frame": int(r["frame_idx"]), "track_id": int(r["track_id"]),
-             "level": r["level"]} for r in rows]
+             "level": r["level"], "score": r["fused_score"]} for r in rows]
 
 
 # -------------------------------------------------------------------- export

@@ -153,6 +153,8 @@ def build_session_report(result: SessionResult,
         add(f"| F1 | {m.f1:.3f} |")
         add(f"| False-positive rate | {m.fpr:.3f} |")
         add(f"| Accuracy | {m.accuracy:.3f} |")
+        if m.roc_auc is not None:
+            add(f"| ROC-AUC (ranked fused score) | {m.roc_auc:.3f} |")
         add(f"| Confusion (TP/FP/FN/TN) | {m.tp}/{m.fp}/{m.fn}/{m.tn} |")
         add("")
         if outcome.extras.get("unlabeled_observations"):

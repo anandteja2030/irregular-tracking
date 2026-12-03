@@ -10,7 +10,74 @@ Design rules (scientific honesty):
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+
+
+def _score(value) -> float | None:
+    """A real finite score, or None when the row carries no usable score."""
+    if value is None:
+        return None
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return None
+    return out if math.isfinite(out) else None
+
+
+def ranked_auc(y_true: list[str], y_score: list) -> float | None:
+    """ROC-AUC of the ranked anomaly score (Mann-Whitney U, ties = 0.5).
+
+    Returns None when the inputs cannot support a ranking: missing or
+    non-finite scores, mismatched lengths, or a single class.
+    """
+    if len(y_true) != len(y_score) or not y_true:
+        return None
+    scores = [_score(s) for s in y_score]
+    if any(s is None for s in scores):
+        return None
+    pairs = sorted(zip(scores, (t == "Anomaly" for t in y_true)))
+    n_pos = sum(1 for _, pos in pairs if pos)
+    n_neg = len(pairs) - n_pos
+    if n_pos == 0 or n_neg == 0:
+        return None
+    rank_sum_pos = 0.0
+    i = 0
+    while i < len(pairs):
+        j = i
+        while j + 1 < len(pairs) and pairs[j + 1][0] == pairs[i][0]:
+            j += 1
+        average_rank = (i + j) / 2.0 + 1.0
+        for k in range(i, j + 1):
+            if pairs[k][1]:
+                rank_sum_pos += average_rank
+        i = j + 1
+    auc = (rank_sum_pos - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg)
+    return min(1.0, max(0.0, auc))
+
+
+def roc_curve(y_true: list[str], y_score: list) -> list[dict]:
+    """Measured ROC operating points, thresholded on the fused score."""
+    if len(y_true) != len(y_score) or not y_true:
+        return []
+    points: list[tuple[bool, float]] = []
+    for label, value in zip(y_true, y_score):
+        score = _score(value)
+        if score is None:
+            return []
+        points.append((label == "Anomaly", score))
+    n_pos = sum(1 for pos, _ in points if pos)
+    n_neg = len(points) - n_pos
+    if n_pos == 0 or n_neg == 0:
+        return []
+    curve: list[dict] = [{"fpr": 0.0, "tpr": 0.0}]
+    for threshold in sorted({score for _, score in points}, reverse=True):
+        tp = sum(1 for pos, score in points if pos and score >= threshold)
+        fp = sum(1 for pos, score in points if not pos and score >= threshold)
+        point = {"fpr": round(fp / n_neg, 4), "tpr": round(tp / n_pos, 4)}
+        if point != curve[-1]:
+            curve.append(point)
+    return curve
 
 
 @dataclass
@@ -25,6 +92,7 @@ class ClassificationMetrics:
     fpr: float
     accuracy: float
     n_labeled: int
+    roc_auc: float | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -35,6 +103,8 @@ class ClassificationMetrics:
             "fpr": round(self.fpr, 4),
             "accuracy": round(self.accuracy, 4),
             "n_labeled": self.n_labeled,
+            "roc_auc": (round(self.roc_auc, 4)
+                        if self.roc_auc is not None else None),
         }
 
 
@@ -58,11 +128,15 @@ def predicted_positive(level: str) -> bool:
 
 
 def classification_metrics(y_true: list[str],
-                           y_pred_level: list[str]) -> ClassificationMetrics | None:
+                           y_pred_level: list[str],
+                           y_score: list | None = None) \
+        -> ClassificationMetrics | None:
     """Binary metrics over labelled observations.
 
     Returns None when evaluation is undefined: empty input, mismatched
     lengths, missing predictions for some labels, or only one true class.
+    ``y_score`` is the ranked anomaly score per observation; ROC-AUC is only
+    reported when every scored row carries a finite score.
     """
     if not y_true or len(y_true) != len(y_pred_level):
         return None
@@ -86,9 +160,12 @@ def classification_metrics(y_true: list[str],
         if (precision + recall) else 0.0
     fpr = fp / (fp + tn) if (fp + tn) else 0.0
     accuracy = (tp + tn) / (tp + fp + fn + tn)
+    auc = (ranked_auc(y_true, y_score)
+           if y_score is not None and len(y_score) == len(y_true) else None)
     return ClassificationMetrics(
         tp=tp, fp=fp, fn=fn, tn=tn, precision=precision, recall=recall,
-        f1=f1, fpr=fpr, accuracy=accuracy, n_labeled=len(y_true))
+        f1=f1, fpr=fpr, accuracy=accuracy, n_labeled=len(y_true),
+        roc_auc=auc)
 
 
 def evaluate(obs_rows: list[dict], labels: list[dict]) -> EvaluationOutcome:
@@ -106,12 +183,14 @@ def evaluate(obs_rows: list[dict], labels: list[dict]) -> EvaluationOutcome:
                  for r in labels}
     y_true: list[str] = []
     y_pred: list[str] = []
+    y_score: list = []
     unlabeled = 0
     for row in obs_rows:
         key = (int(row["frame"]), int(row["track_id"]))
         if key in label_map:
             y_true.append(label_map[key])
             y_pred.append(row["level"])
+            y_score.append(row.get("score"))
         else:
             unlabeled += 1
     if not y_true:
@@ -119,7 +198,7 @@ def evaluate(obs_rows: list[dict], labels: list[dict]) -> EvaluationOutcome:
                                  reason="Labels exist but none match this "
                                         "session's observations.",
                                  n_labeled=0)
-    m = classification_metrics(y_true, y_pred)
+    m = classification_metrics(y_true, y_pred, y_score)
     n_pred_pos = sum(1 for p in y_pred if predicted_positive(p))
     if m is None:
         return EvaluationOutcome(
@@ -129,6 +208,10 @@ def evaluate(obs_rows: list[dict], labels: list[dict]) -> EvaluationOutcome:
                     "both a normal and an anomalous track."),
             n_labeled=len(y_true),
             n_predicted_positive=n_pred_pos)
+    extras: dict = {"unlabeled_observations": unlabeled}
+    if m.roc_auc is not None:
+        extras["roc_curve"] = roc_curve(y_true, y_score)
+        extras["roc_score_source"] = "fused_score"
     return EvaluationOutcome(metrics=m, n_labeled=len(y_true),
                              n_predicted_positive=n_pred_pos,
-                             extras={"unlabeled_observations": unlabeled})
+                             extras=extras)

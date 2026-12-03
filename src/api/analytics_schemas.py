@@ -567,6 +567,14 @@ class MetricsModel(BaseModel):
     fpr: float
     accuracy: float
     n_labeled: int
+    roc_auc: float | None = None
+
+
+class RocPoint(BaseModel):
+    model_config = _STRICT
+
+    fpr: float
+    tpr: float
 
 
 class EvaluationResponse(BaseModel):
@@ -584,6 +592,8 @@ class EvaluationResponse(BaseModel):
     label_counts: dict[str, int]
     predicted_positive: int
     positive_rule: str
+    roc_curve: list[RocPoint] = Field(default_factory=list)
+    roc_score_source: str | None = None
 
 
 # --------------------------------------------------------------------- checks

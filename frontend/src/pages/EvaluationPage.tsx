@@ -96,6 +96,39 @@ function downloadMessage(kind: SessionDownloadKind, file: { blob: Blob; rowCount
   return `Downloaded CSV · ${size}`;
 }
 
+/** Measured ROC curve drawn from the API's ranked operating points. */
+function RocPanel({ auc, points }: { auc: number; points: { fpr: number; tpr: number }[] }) {
+  const curve = points.length > 1 ? points : [{ fpr: 0, tpr: 0 }, { fpr: 1, tpr: 1 }];
+  const polyline = curve
+    .map((point) => `${(point.fpr * 100).toFixed(2)},${((1 - point.tpr) * 100).toFixed(2)}`)
+    .join(" ");
+  return (
+    <div className="eval-roc">
+      <div className="eval-roc__head">
+        <span className="eval-roc__label mono">ROC curve</span>
+        <span className="eval-roc__value mono">{formatMetric(auc)}</span>
+      </div>
+      <svg
+        className="eval-roc__plot"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={`ROC curve, AUC ${formatMetric(auc)}`}
+      >
+        <line x1="0" y1="100" x2="100" y2="0" className="eval-roc__chance" />
+        <polyline points={polyline} className="eval-roc__line" />
+      </svg>
+      <div className="eval-roc__axis mono">
+        <span>FPR 0 → 1</span>
+        <span>TPR 0 → 1</span>
+      </div>
+      <p className="eval-roc__hint">
+        Ranked separation of the fused anomaly score across the matched labels.
+      </p>
+    </div>
+  );
+}
+
 /** Readiness band shown above any evaluation payload, whatever its state. */
 function ReadinessHero({
   tone,
@@ -476,22 +509,16 @@ export function EvaluationPage() {
 
           <aside className="eval-matrix__side">
             {auc !== null ? (
-              <MetricCard
-                label="ROC-AUC"
-                value={formatMetric(auc)}
-                meter={auc}
-                tone="accent"
-                hint="ranked separation returned by the API"
-              />
+              <RocPanel auc={auc} points={data?.roc_curve ?? []} />
             ) : (
               <div className="eval-unavailable" role="status">
                 <AlertIcon width={15} height={15} />
                 <div>
                   <p className="eval-unavailable__title">ROC-AUC not available</p>
                   <p className="eval-unavailable__body">
-                    The evaluation API returns threshold metrics only. It does not
-                    expose ranked probabilities, so an ROC-AUC cannot be computed
-                    here — it is not reported as zero or guessed.
+                    No labelled observation in this run carries a finite fused
+                    score, so the API cannot rank predictions. An ROC-AUC is not
+                    reported as zero or guessed.
                   </p>
                 </div>
               </div>

@@ -10,6 +10,7 @@ const UNLABELED = "s-unlabeled";
 const ONE_CLASS = "s-one-class";
 const MISSING = "s-metrics-missing";
 const EMPTY = "s-empty";
+const ROC = "s-roc";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -61,6 +62,7 @@ const SESSIONS = [
   session(ONE_CLASS, 3, 18, 2),
   session(MISSING, 8, 30, 5),
   session(EMPTY, 0, 0, 0),
+  session(ROC, 8, 40, 12),
 ];
 
 const LABELED_EVALUATION: EvaluationResponse = {
@@ -134,8 +136,21 @@ const EMPTY_EVALUATION: EvaluationResponse = {
   coverage: null,
 };
 
+const ROC_EVALUATION: EvaluationResponse = {
+  ...LABELED_EVALUATION,
+  session: ROC,
+  metrics: { ...LABELED_EVALUATION.metrics!, roc_auc: 0.84 },
+  roc_curve: [
+    { fpr: 0, tpr: 0 },
+    { fpr: 0.2, tpr: 0.67 },
+    { fpr: 1, tpr: 1 },
+  ],
+  roc_score_source: "fused_score",
+};
+
 function evaluationBody(id: string): EvaluationResponse {
   if (id === LABELED) return LABELED_EVALUATION;
+  if (id === ROC) return ROC_EVALUATION;
   if (id === ONE_CLASS) return ONE_CLASS_EVALUATION;
   if (id === MISSING) return MISSING_EVALUATION;
   if (id === EMPTY) return EMPTY_EVALUATION;
@@ -342,6 +357,18 @@ describe("evaluation and reports", () => {
         .getByRole("link", { name: `Open Track Explorer for ${LABELED}` })
         .getAttribute("href"),
     ).toBe(`/tracks?session=${LABELED}`);
+  });
+
+  it("draws the measured ROC curve when the API returns ranked scores", async () => {
+    mockFetch();
+    renderPage(ROC);
+
+    expect(await screen.findByText("ROC curve")).toBeTruthy();
+    expect(screen.getByText("0.840")).toBeTruthy();
+    const plot = screen.getByRole("img", { name: /ROC curve, AUC 0\.840/ });
+    expect(plot.querySelector("polyline")?.getAttribute("points"))
+      .toBe("0.00,100.00 20.00,33.00 100.00,0.00");
+    expect(screen.queryByText("ROC-AUC not available")).toBeNull();
   });
 
   it("distinguishes missing labels from insufficient label diversity", async () => {

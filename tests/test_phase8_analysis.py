@@ -46,9 +46,36 @@ def test_classification_metrics_rejects_single_class_and_empty():
                                           ["Irregular"]) is None   # length mismatch
 
 
+def test_roc_auc_uses_ranked_fused_scores():
+    y_true = ["Anomaly", "Anomaly", "Normal", "Normal", "Normal"]
+    y_pred = ["Irregular", "Normal", "Suspicious", "Normal", "Normal"]
+    scores = [0.9, 0.4, 0.6, 0.2, 0.1]
+    m = metrics.classification_metrics(y_true, y_pred, scores)
+    assert m is not None
+    # Perfect ordering except the 0.4 anomaly below the 0.6 normal: 1 inversion.
+    assert m.roc_auc == pytest.approx(1 - 1 / 6)
+    curve = metrics.roc_curve(y_true, scores)
+    assert curve[0] == {"fpr": 0.0, "tpr": 0.0}
+    assert curve[-1] == {"fpr": 1.0, "tpr": 1.0}
+    assert all(0 <= p["fpr"] <= 1 and 0 <= p["tpr"] <= 1 for p in curve)
+
+
+def test_roc_auc_is_absent_without_finite_scores():
+    y_true = ["Anomaly", "Normal"]
+    y_pred = ["Irregular", "Normal"]
+    assert metrics.classification_metrics(y_true, y_pred).roc_auc is None
+    assert metrics.classification_metrics(
+        y_true, y_pred, [0.9, None]).roc_auc is None
+    assert metrics.roc_curve(y_true, [0.9, float("nan")]) == []
+    # Ties carry half credit and never produce a guess outside [0, 1].
+    assert metrics.classification_metrics(
+        y_true + ["Normal"], ["Irregular", "Normal", "Normal"],
+        [0.5, 0.5, 0.5]).roc_auc == pytest.approx(0.5)
+
+
 def test_evaluate_requires_labels_and_both_classes():
-    obs = [{"frame": 1, "track_id": 0, "level": "Irregular"},
-           {"frame": 2, "track_id": 1, "level": "Normal"}]
+    obs = [{"frame": 1, "track_id": 0, "level": "Irregular", "score": 0.9},
+           {"frame": 2, "track_id": 1, "level": "Normal", "score": 0.1}]
     out = metrics.evaluate(obs, [])
     assert out.metrics is None and "No ground-truth labels" in out.reason
     out = metrics.evaluate(obs, [{"frame_idx": 1, "track_id": 0,
@@ -60,7 +87,10 @@ def test_evaluate_requires_labels_and_both_classes():
         {"frame_idx": 2, "track_id": 1, "label": "Normal"}])
     assert out.metrics is not None
     assert out.metrics.tp == 1 and out.metrics.tn == 1
+    assert out.metrics.roc_auc == pytest.approx(1.0)
     assert out.extras["unlabeled_observations"] == 0
+    assert out.extras["roc_curve"]
+    assert out.extras["roc_score_source"] == "fused_score"
 
 
 def test_evaluate_counts_unlabelled_observations():
