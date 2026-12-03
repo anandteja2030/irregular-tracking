@@ -522,6 +522,7 @@ export function EvaluationPage() {
           total={data?.total_observations}
           coverage={data?.coverage}
         />
+        {inlineLabeller}
         <div className="eval-state">
           <EmptyState
             compact
@@ -551,7 +552,6 @@ export function EvaluationPage() {
           </div>
         </div>
         {scorePath}
-        {inlineLabeller}
         <div className="eval-unavailable" role="status">
           <AlertIcon width={15} height={15} />
           <div>
@@ -575,6 +575,7 @@ export function EvaluationPage() {
           total={data?.total_observations}
           coverage={data?.coverage}
         />
+        {inlineLabeller}
         <div className="eval-state">
           <EmptyState
             compact
@@ -598,7 +599,6 @@ export function EvaluationPage() {
           </div>
         </div>
         {scorePath}
-        {inlineLabeller}
         <p className="note-line note-line--wrap">
           <span className="dot dot--warn" />
           <span>
