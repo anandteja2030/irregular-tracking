@@ -19,7 +19,7 @@ import {
   StackedLevelBar,
 } from "./charts";
 import { Panel } from "./Panel";
-import { LevelPlaybook, QuantumHero } from "./quantum";
+import { QuantumHero } from "./quantum";
 
 /** Arc gauge for the mean scene deviation, drawn on a 0–1 scale. */
 function SceneGauge({ value, samples }: { value: number | null; samples: number }) {
@@ -355,11 +355,47 @@ export function SceneQuantum({
       </div>
 
       <Panel
-        title="How to read a scene anomaly"
-        sub="Same three bands as the fused level"
-        actions={<LevelLegend />}
+        title="Scene channel vs fused ledger"
+        sub="Two readings of one persisted run — this page measures one channel, the Anomaly Center reports the fused result"
+        actions={
+          <Link
+            className="scene-object-link mono"
+            to={`/anomalies?session=${encodeURIComponent(sessionId)}`}
+          >
+            Fused ledger →
+          </Link>
+        }
       >
-        <LevelPlaybook compact levels={levels} thresholds={thresholds} />
+        <div className="scene-split">
+          <article className="scene-split__card">
+            <span className="scene-split__tag mono">SCENE INTELLIGENCE · THIS PAGE</span>
+            <h3 className="scene-split__title">One channel: baseline deviation</h3>
+            <p className="scene-split__body">
+              The scene score measures how far an observation sits from the appearance and motion
+              baseline learned from this clip. It answers one question — is this scene behaving
+              like itself? — and is never combined with the rules or the motion model here.
+            </p>
+            <p className="scene-split__fact mono">
+              mean {mean === null ? "—" : mean.toFixed(2)} · ≥0.20 {formatNumber(deviation.above_0_2)} · ≥0.30{" "}
+              {formatNumber(deviation.above_0_3)} · {formatNumber(deviation.scene_score.samples)} samples
+            </p>
+          </article>
+          <article className="scene-split__card">
+            <span className="scene-split__tag mono">ANOMALY CENTER · THE LEDGER</span>
+            <h3 className="scene-split__title">Three channels, one fused score</h3>
+            <p className="scene-split__body">
+              The Anomaly Center reads the weighted result — scene rules, the per-object motion
+              model and this scene channel — and keeps the event ledger, severity timeline and
+              frame evidence. A level is always assigned on that fused score, so the badge below a
+              card is never a scene-only level.
+            </p>
+            <p className="scene-split__fact mono">
+              {LEVEL_ORDER.map((level) => `${level} ${formatNumber(levels?.[level] ?? 0)}`).join(" · ")}{" "}
+              · suspicious ≥ {thresholds?.suspicious?.toFixed(2) ?? "—"} · irregular ≥{" "}
+              {thresholds?.irregular?.toFixed(2) ?? "—"}
+            </p>
+          </article>
+        </div>
       </Panel>
     </div>
   );

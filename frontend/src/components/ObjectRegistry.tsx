@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AnomalyItem, Level, TrackItem } from "../lib/types";
 import { formatNumber } from "../lib/format";
@@ -202,6 +202,7 @@ export function ObjectRegistry({
   id,
   events = null,
   thresholds,
+  lead,
 }: {
   tracks: TrackItem[];
   total: number;
@@ -209,6 +210,10 @@ export function ObjectRegistry({
   title?: string;
   sub?: string;
   id?: string;
+  /** Page-specific explanation of what this roster is framed by. The default
+   *  describes the fused verdict; a page that reads a single channel passes
+   *  its own copy so two surfaces never state the same thing twice. */
+  lead?: ReactNode;
   /** Elevated events for these objects; null means the page did not load them. */
   events?: AnomalyItem[] | null;
   thresholds?: LevelThresholds;
@@ -282,10 +287,14 @@ export function ObjectRegistry({
 
       <div className="registry-levels">
         <p className="registry-levels__lead">
-          Every object is judged frame by frame by three checks — scene rules (speed, heading,
-          zone), a per-object motion model and a scene-baseline comparison — fused into one score.
-          An object's level is its worst measured score, and the band edges come from the running
-          configuration.
+          {lead ?? (
+            <>
+              Every object is judged frame by frame by three checks — scene rules (speed,
+              heading, zone), a per-object motion model and a scene-baseline comparison — fused
+              into one score. An object&apos;s level is its worst measured score, and the band
+              edges come from the running configuration.
+            </>
+          )}
         </p>
         <ul className="registry-levels__list">
           {LEVEL_ORDER.map((item) => (

@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useResource } from "../hooks/useResource";
 import { useSession } from "../app/SessionProvider";
 import { api } from "../lib/api";
@@ -139,7 +140,7 @@ export function SceneIntelligencePage() {
       <PageHeader
         eyebrow="Scene core"
         title="Scene Intelligence"
-        lede="Every tracked object in this clip, the baseline it was measured against, and where its observations deviate."
+        lede="The scene channel on its own: the baseline learned from this clip, the zones it was measured against, and every observation that drifted from it. Nothing here is fused — the weighted verdict lives in the Anomaly Center."
         aside={
           selected ? (
             <div className="scene-header-aside">
@@ -154,6 +155,12 @@ export function SceneIntelligencePage() {
                     : "Zones disabled"
                   : "Reading zones"}
               </span>
+              <Link
+                className="scene-object-link mono"
+                to={`/anomalies?session=${encodeURIComponent(selected.session)}`}
+              >
+                Fused ledger →
+              </Link>
             </div>
           ) : (
             <span className="pill pill--mono-dim">No session</span>
@@ -205,8 +212,18 @@ export function SceneIntelligencePage() {
               tracks={tracks.data?.tracks ?? []}
               total={tracks.data?.total ?? 0}
               sessionId={selectedId}
-              title="Tracked objects in this scene"
-              sub="Named identities · measured speed, path and worst fused level"
+              title="Objects in this scene"
+              sub="Every identity in the run · framed by scene deviation, badged with its fused level"
+              lead={
+                <>
+                  These are the same identities the Anomaly Center lists, read through the scene
+                  channel: each card below reports the scene scores measured for that object and
+                  ranks it by them. The level badge is still the fused level from the ledger — a
+                  high scene score alone means the scene was unfamiliar, it does not flag the
+                  object, and a regular object can carry scene deviation without ever being
+                  elevated.
+                </>
+              }
               events={events.data?.rows ?? null}
               thresholds={{
                 suspicious: config.data?.anomaly.threshold_suspicious ?? null,

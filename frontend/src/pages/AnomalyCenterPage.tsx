@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useSession } from "../app/SessionProvider";
 import { api } from "../lib/api";
 import { useResource } from "../hooks/useResource";
@@ -159,13 +159,21 @@ export function AnomalyCenterPage() {
       <PageHeader
         eyebrow="Fusion intelligence"
         title="Anomaly Intelligence Center"
-        lede="The persisted event ledger, severity timeline and frame evidence for every elevated observation."
+        lede="The fused verdict: rule findings, the motion model and scene deviation weighted into one score per observation, with the ledger, timeline and frame evidence behind every elevated event."
         aside={
           selected ? (
-            <span className="pill pill--accent mono">
-              <AnomalyIcon width={11} height={11} />
-              {selected.session}
-            </span>
+            <div className="scene-header-aside">
+              <span className="pill pill--accent mono">
+                <AnomalyIcon width={11} height={11} />
+                {selected.session}
+              </span>
+              <Link
+                className="scene-object-link mono"
+                to={`/scene?session=${encodeURIComponent(selected.session)}`}
+              >
+                Scene baseline →
+              </Link>
+            </div>
           ) : (
             <span className="pill pill--mono-dim">No session</span>
           )
@@ -255,8 +263,18 @@ export function AnomalyCenterPage() {
               tracks={tracks.data?.tracks ?? []}
               total={tracks.data?.total ?? 0}
               sessionId={selectedId}
-              title="Tracked objects behind these events"
-              sub="Every identity in the run · status from its worst measured fused level"
+              title="Objects behind these events"
+              sub="Every identity in the run · status from its worst fused level"
+              lead={
+                <>
+                  Every object is judged frame by frame by three checks — scene rules (speed,
+                  heading, zone), a per-object motion model and a scene-baseline comparison —
+                  fused into one weighted score. An object&apos;s level is its worst measured
+                  score, and the band edges come from the running configuration. The scene
+                  channel&apos;s own deviation for each object is read in Scene Intelligence, not
+                  here.
+                </>
+              }
               events={events.data?.rows ?? null}
               thresholds={{
                 suspicious: config.data?.anomaly?.threshold_suspicious ?? null,
