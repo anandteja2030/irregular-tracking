@@ -83,8 +83,13 @@ class TrackedObject:
 class TrackManager:
     """Multi-object tracker with a position gate and Hungarian matching."""
 
-    def __init__(self, config: TrackingConfig | None = None):
+    def __init__(self, config: TrackingConfig | None = None,
+                 min_hits: int | None = None):
         self.cfg = config or load_config().tracking
+        # Live captures confirm faster than the file-run default; the value is
+        # explicit so a settings change mid-capture cannot move the threshold.
+        self.min_hits = (int(min_hits) if min_hits is not None
+                         else int(self.cfg.min_hits))
         self._next_id = 0
         self.tracks: list[Track] = []
         self.dead_tracks: list[Track] = []     # archived for post-run analysis
@@ -171,6 +176,9 @@ class TrackManager:
                 t.positions.append((frame_idx, *d.centroid))
 
         # 3) new tentative tracks for unmatched detections
+        # New identities are created after matching, so only tracks that
+        # existed at the start of this frame can be "missing" during aging.
+        existing = len(self.tracks)
         for j, d in enumerate(detections):
             if j in matched_d:
                 continue
@@ -193,7 +201,7 @@ class TrackManager:
         # 4) aging / culling
         matched_t_idx = {r for r in matched_t}
         for i, t in enumerate(self.tracks):
-            if i not in matched_t_idx:
+            if i < existing and i not in matched_t_idx:
                 t.misses += 1
         alive: list[Track] = []
         for t in self.tracks:
@@ -218,7 +226,7 @@ class TrackManager:
             shape=t.shape,
             class_name=t.class_name,
             trajectory=list(t.positions),
-            confirmed=t.confirmed,
+            confirmed=t.hits >= self.min_hits,
             misses=t.misses,
             confidence=t.confidence,
         )

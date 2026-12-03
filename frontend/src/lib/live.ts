@@ -161,10 +161,13 @@ export interface LiveFilterSettings {
 }
 
 export const DEFAULT_LIVE_FILTERS: LiveFilterSettings = {
-  showCandidates: false,
+  // A newly seen object is drawn immediately (dashed) instead of staying
+  // invisible until the debounce finishes; the server already debounces the
+  // steady flag, so this only decides whether the fresh candidate is shown.
+  showCandidates: true,
   minScore: 0,
-  minAreaPct: 0.15,
-  confirmFrames: 3,
+  minAreaPct: 0.05,
+  confirmFrames: 2,
   smoothing: 0.45,
 };
 

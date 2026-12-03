@@ -20,7 +20,18 @@ class PreprocessResult:
     bgr: np.ndarray       # blurred, lightly-denoised BGR (same H x W as input)
     hsv: np.ndarray       # same image converted to HSV (uint8 0-179 hue)
     gray: np.ndarray      # grayscale uint8, useful for edge/texture ideas later
-    blurred_lab: np.ndarray   # optional CIELAB boost for tricky lighting
+    _lab: np.ndarray | None = None    # CIELAB, converted on first use only
+
+    @property
+    def blurred_lab(self) -> np.ndarray:
+        """CIELAB view of the blurred frame, computed once when asked for.
+
+        No stage in the live path reads it, so converting every frame up front
+        only cost latency on the webcam loop.
+        """
+        if self._lab is None:
+            self._lab = cv2.cvtColor(self.bgr, cv2.COLOR_BGR2LAB)
+        return self._lab
 
 
 class Preprocessor:
@@ -68,7 +79,6 @@ class Preprocessor:
             bgr=blurred,
             hsv=self._to_hsv(blurred),
             gray=self._to_gray(blurred),
-            blurred_lab=self._to_lab(blurred),
         )
 
     # Public so unit tests and the detection stage can clean a mask using the

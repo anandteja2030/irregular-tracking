@@ -64,11 +64,11 @@ class DetectorConfig:
     weights: str = "yolov4-tiny.weights"
     config_file: str = "yolov4-tiny.cfg"
     names_file: str = "coco.names"
-    confidence: float = 0.40       # minimum detector confidence
+    confidence: float = 0.25       # minimum detector confidence
     nms_iou: float = 0.45          # overlap above this merges duplicate boxes
-    input_size: int = 416          # network input resolution
-    min_box_px: int = 24           # reject boxes smaller than this per side
-    max_box_fraction: float = 0.60  # reject a single box covering most frames
+    input_size: int = 512          # network input resolution (multiple of 32)
+    min_box_px: int = 16           # reject boxes smaller than this per side
+    max_box_fraction: float = 0.95  # reject a box covering almost the whole frame
     max_detections: int = 40
     # Empty means "every class the model knows" (all 80 COCO names). Set a
     # subset to restrict tracking to those classes only.

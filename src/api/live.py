@@ -166,7 +166,10 @@ class LiveSession:
         # model files are unavailable. The rest of the pipeline (tracker,
         # calibration, fusion, explanations) is the same engine a file run uses.
         self.pipeline = TrackingPipeline(session=session_id, motion_augment=True,
-                                         use_object_detector=True)
+                                         use_object_detector=True,
+                                         report_candidates=True,
+                                         tracking_min_hits=2,
+                                         render_every=PREVIEW_STRIDE)
         self.rows: list[dict] = []
         self.previews: list[PreviewFrame] = []
         self.frame_idx = 0

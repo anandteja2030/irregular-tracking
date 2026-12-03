@@ -130,37 +130,52 @@ class ContourDetector:
         self.color_detector = color_detector or HSVColorDetector(self.color_cfg)
         self.shape_detector = shape_detector or ShapeDetector(self.shape_cfg)
 
-    def _best_color(self, hsv: np.ndarray, box_mask: np.ndarray) -> str | None:
-        """Which configured colour dominates inside this blob?"""
+    def _color_masks(self, hsv: np.ndarray) -> dict[str, np.ndarray]:
+        """Every configured colour mask for this frame, computed once.
+
+        Recomputing the masks per contour made a busy webcam frame do six full
+        mask passes for every blob; naming a blob only needs a count inside its
+        own bounding box.
+        """
+        return {name: self.color_detector.mask(hsv, name)
+                for name in self.color_cfg.ranges}
+
+    @staticmethod
+    def _best_color(masks: dict[str, np.ndarray],
+                    bbox: tuple[int, int, int, int]) -> str | None:
+        """Which configured colour dominates inside this blob's box?"""
+        x, y, w, h = bbox
         best, best_count = None, 0
-        for name in self.color_cfg.ranges:
-            m = self.color_detector.mask(hsv, name)
-            count = int(np.count_nonzero(cv2.bitwise_and(m, box_mask)))
+        for name, mask in masks.items():
+            count = int(np.count_nonzero(mask[y:y + h, x:x + w]))
             if count > best_count:
                 best, best_count = name, count
         return best
 
     def detect(self, frame_idx: int, hsv: np.ndarray,
-               clean_mask: np.ndarray) -> list[ObjectDetection]:
+               clean_mask: np.ndarray,
+               masks: dict[str, np.ndarray] | None = None
+               ) -> list[ObjectDetection]:
         """hsv: V channel can be any of the 3 channels; only H/S needed here.
-        clean_mask: binary mask of candidate blobs (from preprocessing)."""
+        clean_mask: binary mask of candidate blobs (from preprocessing).
+        masks: pre-computed colour masks, shared across calls in one frame."""
         contours, _ = cv2.findContours(clean_mask, cv2.RETR_EXTERNAL,
                                        cv2.CHAIN_APPROX_SIMPLE)
         min_a, max_a = self.color_cfg.min_area, self.color_cfg.max_area
+        if masks is None:
+            masks = self._color_masks(hsv)
         out: list[ObjectDetection] = []
         for c in contours:
             area = cv2.contourArea(c)
             if area < min_a or area > max_a:
                 continue
             x, y, w, h = cv2.boundingRect(c)
-            box_mask = np.zeros(clean_mask.shape[:2], np.uint8)
-            cv2.drawContours(box_mask, [c], -1, 255, thickness=-1)
             out.append(ObjectDetection(
                 frame_idx=frame_idx,
                 bbox=(x, y, w, h),
                 centroid=(x + w / 2.0, y + h / 2.0),
                 area=float(area),
-                color=self._best_color(hsv, box_mask),
+                color=self._best_color(masks, (x, y, w, h)),
                 shape=self.shape_detector.classify(c, area=area),
                 aspect=w / max(h, 1),
                 contour=c,
