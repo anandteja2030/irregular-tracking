@@ -1,0 +1,32 @@
+# Render Blueprint: one Docker web service that serves the API and the
+# console from the same container.
+#
+# Use it from the Render Dashboard:  New -> Blueprint -> pick this repo.
+#
+# The Free compute plan is enough to run the app ($0, Dockerfile builds,
+# public HTTPS URL, WebSocket support). Two Free-plan behaviours matter for
+# this service:
+#
+#   * It spins down after 15 idle minutes and wakes in about a minute.
+#   * Its filesystem is ephemeral: /app/data (SQLite sessions) and the
+#     uploaded videos are lost on every deploy, restart or spin-down, so the
+#     history resets and jobs finish before a spin-down only.
+#
+# To keep sessions and exports across deploys, move this service to the
+# Starter plan ($7/month) and attach one persistent disk in the dashboard
+# (Settings -> Disks) mounted at /app/data. Only one disk is allowed per
+# service; exported CSVs are regenerated on demand, so /app/output can stay
+# ephemeral. That is why no disk is declared here: Blueprints with
+# `plan: free` cannot declare one.
+services:
+  - type: web
+    name: neural-command
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    # The API answers 200 here long before a first analysis finishes.
+    healthCheckPath: /health
+    # Deploy the new commit automatically after a push to main.
+    autoDeployTrigger: commit
