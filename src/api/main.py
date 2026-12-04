@@ -24,11 +24,12 @@ _ROOT = Path(__file__).resolve().parents[2]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api import API_VERSION
@@ -151,11 +152,51 @@ def create_app() -> FastAPI:
                             content=jsonable_encoder(content),
                             headers=getattr(exc, "headers", None))
 
+    # --- Bundled console ---------------------------------------------------
+    # A production image builds the React console into frontend/dist and this
+    # process serves it, so one container is the whole application. Without a
+    # build nothing is mounted and the API surface is exactly as before (the
+    # console runs on Vite in development).
+    console_root = _ROOT / "frontend" / "dist"
+    console_index = console_root / "index.html"
+    if (console_root / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=console_root / "assets"),
+                  name="console-assets")
+
+    # Client-side routes the console owns; any other unknown path stays a JSON
+    # 404 so an unknown API endpoint never returns index.html.
+    console_routes = {"", "video-studio", "tracks", "anomalies", "scene",
+                      "evaluation", "settings"}
+
+    def _console_file(path: str) -> Path | None:
+        """A built file inside frontend/dist, or None (also blocks traversal)."""
+        candidate = (console_root / path).resolve()
+        if console_root.resolve() in candidate.parents and candidate.is_file():
+            return candidate
+        return None
+
     @app.get("/", include_in_schema=False)
-    def root() -> dict:
+    def root(request: Request):
+        # A browser gets the console; an API client keeps the documented JSON
+        # root, so the health/docs contract is unchanged.
+        if console_index.is_file() and "text/html" in request.headers.get(
+                "accept", ""):
+            return FileResponse(console_index,
+                                headers={"Cache-Control": "no-store"})
         return {"name": "NEURAL COMMAND API", "version": API_VERSION,
                 "docs": "/docs", "openapi": "/openapi.json",
                 "health": "/health"}
+
+    if console_index.is_file():
+        @app.get("/{full_path:path}", include_in_schema=False)
+        def console(full_path: str):
+            static = _console_file(full_path)
+            if static is not None:
+                return FileResponse(static)
+            if full_path.split("/", 1)[0] not in console_routes:
+                raise HTTPException(status_code=404, detail="Not Found")
+            return FileResponse(console_index,
+                                headers={"Cache-Control": "no-store"})
 
     return app
 

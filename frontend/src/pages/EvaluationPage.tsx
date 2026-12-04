@@ -97,32 +97,137 @@ function downloadMessage(kind: SessionDownloadKind, file: { blob: Blob; rowCount
   return `Downloaded CSV · ${size}`;
 }
 
-/** Measured ROC curve drawn from the API's ranked operating points. */
-function RocPanel({ auc, points }: { auc: number; points: { fpr: number; tpr: number }[] }) {
+/** Measured ROC curve drawn from the API's ranked operating points.
+ *
+ * The plot keeps a true 1:1 axis ratio — stretching a square flattens the
+ * curve into a line near the floor, which is what made a real measurement look
+ * empty. Grid, axis ticks, the shaded area under the curve and the operating
+ * point at the current decision rule keep a weak ranking readable instead of
+ * blank.
+ */
+function RocPanel({
+  auc,
+  points,
+  operatingPoint,
+}: {
+  auc: number;
+  points: { fpr: number; tpr: number }[];
+  operatingPoint?: { fpr: number; tpr: number } | null;
+}) {
   const curve = points.length > 1 ? points : [{ fpr: 0, tpr: 0 }, { fpr: 1, tpr: 1 }];
   const polyline = curve
     .map((point) => `${(point.fpr * 100).toFixed(2)},${((1 - point.tpr) * 100).toFixed(2)}`)
     .join(" ");
+  const area = [
+    "M0,100",
+    ...curve.map(
+      (point) => `L${(point.fpr * 100).toFixed(2)},${((1 - point.tpr) * 100).toFixed(2)}`,
+    ),
+    "L100,100",
+    "Z",
+  ].join(" ");
+  const ticks = [0, 0.25, 0.5, 0.75, 1];
+  const tickLabel = (value: number) =>
+    value === 0 || value === 1 ? value.toFixed(0) : value.toFixed(2);
+  const marker =
+    operatingPoint &&
+    Number.isFinite(operatingPoint.fpr) &&
+    Number.isFinite(operatingPoint.tpr)
+      ? operatingPoint
+      : null;
+  const belowChance = auc < 0.5;
   return (
     <div className="eval-roc">
       <div className="eval-roc__head">
-        <span className="eval-roc__label mono">ROC curve</span>
-        <span className="eval-roc__value mono">{formatMetric(auc)}</span>
+        <div className="eval-roc__titles">
+          <span className="eval-roc__label mono">ROC curve</span>
+          <span className="eval-roc__sub mono">ranked on the fused score</span>
+        </div>
+        <span className="eval-roc__readout">
+          <span className="eval-roc__value mono">{formatMetric(auc)}</span>
+          <span className="eval-roc__unit mono">AUC</span>
+        </span>
       </div>
       <svg
         className="eval-roc__plot"
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
+        viewBox="-17 -7 124 130"
         role="img"
         aria-label={`ROC curve, AUC ${formatMetric(auc)}`}
       >
+        <defs>
+          <linearGradient id="eval-roc-area" x1="0" y1="0" x2="0" y2="1">
+            <stop className="eval-roc__area-top" offset="0%" />
+            <stop className="eval-roc__area-bottom" offset="100%" />
+          </linearGradient>
+        </defs>
+        <g className="eval-roc__grid" aria-hidden="true">
+          {ticks.map((tick) => (
+            <line key={`v${tick}`} x1={tick * 100} x2={tick * 100} y1={0} y2={100} />
+          ))}
+          {ticks.map((tick) => (
+            <line key={`h${tick}`} x1={0} x2={100} y1={tick * 100} y2={tick * 100} />
+          ))}
+        </g>
+        <path className="eval-roc__area" d={area} />
         <line x1="0" y1="100" x2="100" y2="0" className="eval-roc__chance" />
-        <polyline points={polyline} className="eval-roc__line" />
+        <polyline points={polyline} pathLength={1} className="eval-roc__line" />
+        {marker && (
+          <g className="eval-roc__marker" aria-hidden="true">
+            <line
+              x1={marker.fpr * 100}
+              x2={marker.fpr * 100}
+              y1={(1 - marker.tpr) * 100}
+              y2={100}
+            />
+            <line
+              x1={0}
+              x2={marker.fpr * 100}
+              y1={(1 - marker.tpr) * 100}
+              y2={(1 - marker.tpr) * 100}
+            />
+            <circle cx={marker.fpr * 100} cy={(1 - marker.tpr) * 100} r={2.4} />
+          </g>
+        )}
+        <g className="eval-roc__ticks" aria-hidden="true">
+          {ticks.map((tick) => (
+            <text key={`tx${tick}`} x={tick * 100} y={109} textAnchor="middle">
+              {tickLabel(tick)}
+            </text>
+          ))}
+          {ticks.map((tick) => (
+            <text key={`ty${tick}`} x={-4} y={100 - tick * 100} dy="1.7" textAnchor="end">
+              {tickLabel(tick)}
+            </text>
+          ))}
+          <text className="eval-roc__axis-title" x={50} y={118.5} textAnchor="middle">
+            false positive rate
+          </text>
+          <text
+            className="eval-roc__axis-title"
+            x={-12.5}
+            y={50}
+            textAnchor="middle"
+            transform="rotate(-90 -12.5 50)"
+          >
+            true positive rate
+          </text>
+        </g>
       </svg>
-      <div className="eval-roc__axis mono">
-        <span>FPR 0 → 1</span>
-        <span>TPR 0 → 1</span>
+      <div className="eval-roc__foot mono">
+        <span>
+          {marker
+            ? `operating point · FPR ${(marker.fpr * 100).toFixed(0)}% · TPR ${(
+                marker.tpr * 100
+              ).toFixed(0)}%`
+            : "operating point not retained"}
+        </span>
+        <span className="dim">chance = diagonal</span>
       </div>
+      <p className={`eval-roc__verdict ${belowChance ? "is-below" : ""}`.trim()}>
+        {belowChance
+          ? "Below chance on this run — the fused score ranks many labelled-normal observations above the labelled anomalies."
+          : "Above chance — the fused score orders the labelled classes in the expected direction."}
+      </p>
       <p className="eval-roc__hint">
         Ranked separation of the fused anomaly score across the matched labels.
       </p>
@@ -517,7 +622,11 @@ export function EvaluationPage() {
 
           <aside className="eval-matrix__side">
             {auc !== null ? (
-              <RocPanel auc={auc} points={data?.roc_curve ?? []} />
+              <RocPanel
+                auc={auc}
+                points={data?.roc_curve ?? []}
+                operatingPoint={metrics ? { fpr: metrics.fpr, tpr: metrics.recall } : null}
+              />
             ) : (
               <div className="eval-unavailable" role="status">
                 <AlertIcon width={15} height={15} />

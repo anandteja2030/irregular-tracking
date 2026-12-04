@@ -294,13 +294,16 @@ python3 -m venv .venv
   (the source filename, or `webcam`), using the same storage API jobs use.
   Uploaded videos are saved as `output/upload_*` and cleaned up after 24 h.
 
-## Docker (API service)
+## Docker (API + console)
 
 The image is `python:3.12-slim` + OpenCV system libs + `requirements.txt` and
 `requirements-api.txt`, runs as a non-root user and exposes 8000 by default.
-It runs the FastAPI service with Uvicorn; the React console is built and served
-separately. **No secrets are stored in the repo or image** - inject them via
-your platform's environment.
+A first `node:20-slim` stage runs `npm ci && npm run build`, and the finished
+`frontend/dist` is copied into the runtime image, so **one container serves the
+whole application**: the SPA at `/` (with client-side routes such as
+`/evaluation` and `/scene`) plus the API at `/api/v1`, `/health` and `/docs`.
+**No secrets are stored in the repo or image** - inject them via your
+platform's environment.
 
 ```bash
 # 1. build the image
@@ -311,8 +314,9 @@ docker run --rm -p 8000:8000 \
   -v irregular-data:/app/data -v irregular-output:/app/output \
   irregular-tracking:latest
 
-# 3. verify health
+# 3. verify health and the console
 curl -f http://localhost:8000/health && echo " healthy"
+curl -fsS -H 'Accept: text/html' http://localhost:8000/ | head -c 120
 
 # 4. run the test suite inside the image
 docker run --rm irregular-tracking:latest python -m pytest tests -q

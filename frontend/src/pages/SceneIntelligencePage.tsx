@@ -156,6 +156,12 @@ export function SceneIntelligencePage() {
               </span>
               <Link
                 className="scene-object-link mono"
+                to={`/evaluation?session=${encodeURIComponent(selected.session)}`}
+              >
+                Session report →
+              </Link>
+              <Link
+                className="scene-object-link mono"
                 to={`/anomalies?session=${encodeURIComponent(selected.session)}`}
               >
                 Fused ledger →
@@ -255,6 +261,24 @@ export function SceneIntelligencePage() {
               tracks={tracks}
             />
           </section>
+
+          {sceneData.notes.length > 0 && (
+            <section className="scene-notes" aria-labelledby="scene-notes-title">
+              <SectionHeader
+                id="scene-notes-title"
+                title="Method & provenance"
+                meta={`${sceneData.notes.length} notes returned with this scene read`}
+              />
+              <ul className="scene-notes__list">
+                {sceneData.notes.map((note) => (
+                  <li className="scene-notes__item" key={note}>
+                    <span className="scene-notes__dot" aria-hidden="true" />
+                    <p>{note}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
         </>
       )}

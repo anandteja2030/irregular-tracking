@@ -1,3 +1,13 @@
+# --- Console build (React + Vite) ---------------------------------------
+# Built here so the runtime image contains the finished console and one
+# container serves the whole application at $PORT.
+FROM node:20-slim AS console
+WORKDIR /console
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
 # Production image: Python 3.12 slim + OpenCV (headless) + FastAPI
 FROM python:3.12-slim
 
@@ -23,6 +33,9 @@ RUN pip install --no-cache-dir --disable-pip-version-check \
 # --- Application -------------------------------------------------------
 COPY . .
 
+# The console the API serves: built above, copied in with its hashed assets.
+COPY --from=console /console/dist ./frontend/dist
+
 # Directories the app writes to at runtime (see config/config.py:
 # PROJECT_ROOT/data and PROJECT_ROOT/output). Created here with the app
 # user's ownership so the Compose named volumes inherit correct rights.
@@ -40,5 +53,5 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=6s --start-period=40s --retries=3 \
     CMD python -c "import os,sys,urllib.request as u; p=os.environ.get('PORT','8000'); r=u.urlopen(f'http://127.0.0.1:{p}/health', timeout=5); sys.exit(0 if r.status==200 else 1)"
 
-# API service; the React console is built and served separately.
+# API + console: FastAPI serves /api/v1, /health, /docs and the built SPA.
 CMD ["sh", "-c", "python -m uvicorn src.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

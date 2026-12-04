@@ -6983,7 +6983,7 @@ a.export-row:hover {
 /* ------------------------------------------------- evaluation: matrix area */
 .eval-matrix {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
   gap: 16px;
   align-items: start;
 }
@@ -6999,6 +6999,7 @@ a.export-row:hover {
 .eval-matrix__side {
   display: flex;
   flex-direction: column;
+  align-self: start;
   gap: 10px;
   padding: 12px;
   border-radius: var(--r-md);
@@ -8619,12 +8620,16 @@ a.export-row:hover {
   color: var(--text-tertiary);
 }
 
-/* --------------------------------------------------------- evaluation: ROC */
+/* --------------------------------------------------------- evaluation: ROC *
+ * A square axis, drawn large: the earlier 132px stretched plot flattened the
+ * curve into the floor of a wide box and read as empty. Grid, ticks, the
+ * shaded area and the decision point keep even a below-chance ranking legible.
+ */
 .eval-roc {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 13px;
+  gap: 10px;
+  padding: 14px;
   border-radius: var(--r-md);
   border: 1px solid var(--hairline);
   background: rgba(9, 11, 18, 0.42);
@@ -8632,57 +8637,155 @@ a.export-row:hover {
 
 .eval-roc__head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
 }
 
+.eval-roc__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 .eval-roc__label {
-  font-size: var(--type-3xs);
+  font-size: var(--type-2xs);
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--text-dim);
+  color: var(--text-muted);
+}
+
+.eval-roc__sub {
+  font-size: var(--type-3xs);
+  letter-spacing: 0.06em;
+  color: var(--text-faint);
+}
+
+.eval-roc__readout {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .eval-roc__value {
-  font-size: var(--type-lg);
+  font-size: var(--type-2xl);
+  line-height: 1;
   font-variant-numeric: tabular-nums;
   color: var(--accent);
+  text-shadow: 0 0 22px rgba(79, 227, 255, 0.35);
+}
+
+.eval-roc__unit {
+  font-size: var(--type-3xs);
+  letter-spacing: 0.14em;
+  color: var(--text-dim);
 }
 
 .eval-roc__plot {
+  display: block;
   width: 100%;
-  height: 132px;
+  height: auto;
+  aspect-ratio: 1 / 1;
   border-radius: var(--r-sm);
   border: 1px solid var(--hairline);
   background:
-    linear-gradient(180deg, rgba(56, 232, 255, 0.06), transparent 65%),
-    rgba(6, 8, 13, 0.55);
+    radial-gradient(120% 100% at 100% 0%, rgba(79, 227, 255, 0.07), transparent 62%),
+    rgba(5, 7, 12, 0.6);
+}
+
+.eval-roc__grid line {
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: 0.5;
+}
+
+.eval-roc__area {
+  fill: url(#eval-roc-area);
+}
+
+.eval-roc__area-top {
+  stop-color: var(--accent);
+  stop-opacity: 0.26;
+}
+
+.eval-roc__area-bottom {
+  stop-color: var(--accent);
+  stop-opacity: 0.02;
 }
 
 .eval-roc__chance {
-  stroke: var(--hairline);
-  stroke-width: 1;
-  stroke-dasharray: 3 3;
-  vector-effect: non-scaling-stroke;
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 0.6;
+  stroke-dasharray: 2.4 2.4;
 }
 
 .eval-roc__line {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 2;
+  stroke-width: 1.3;
   stroke-linecap: round;
   stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 4px rgba(56, 232, 255, 0.45));
+  filter: drop-shadow(0 0 2.5px rgba(79, 227, 255, 0.6));
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: eval-roc-trace 900ms var(--ease) 120ms forwards;
 }
 
-.eval-roc__axis {
+@keyframes eval-roc-trace {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.eval-roc__marker line {
+  stroke: rgba(79, 227, 255, 0.28);
+  stroke-width: 0.5;
+  stroke-dasharray: 1.6 1.6;
+}
+
+.eval-roc__marker circle {
+  fill: var(--surface-canvas);
+  stroke: var(--accent);
+  stroke-width: 0.9;
+}
+
+.eval-roc__ticks text {
+  fill: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 4.5px;
+  letter-spacing: 0.06em;
+}
+
+.eval-roc__ticks .eval-roc__axis-title {
+  fill: var(--text-tertiary);
+  font-size: 4.8px;
+  letter-spacing: 0.12em;
+}
+
+.eval-roc__foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 4px 10px;
   font-size: var(--type-3xs);
-  letter-spacing: 0.1em;
-  color: var(--text-dim);
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.eval-roc__verdict {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid rgba(70, 221, 166, 0.24);
+  background: rgba(70, 221, 166, 0.07);
+  font-size: var(--type-3xs);
+  line-height: 1.55;
+  color: var(--text-tertiary);
+}
+
+.eval-roc__verdict.is-below {
+  border-color: rgba(255, 196, 107, 0.26);
+  background: rgba(255, 196, 107, 0.07);
 }
 
 .eval-roc__hint {
@@ -8916,4 +9019,46 @@ a.export-row:hover {
   background: var(--glass-soft);
   font-size: 12px;
   color: var(--ink-60);
+}
+
+/* ------------------------------------------- scene: method & provenance band */
+.scene-notes {
+  margin-top: 20px;
+}
+
+.scene-notes__list {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.scene-notes__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: rgba(9, 11, 18, 0.42);
+}
+
+.scene-notes__item:hover {
+  border-color: var(--hairline-2);
+}
+
+.scene-notes__dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px rgba(79, 227, 255, 0.6);
+}
+
+.scene-notes__item p {
+  margin: 0;
+  font-size: var(--type-sm);
+  line-height: 1.6;
+  color: var(--text-tertiary);
 }

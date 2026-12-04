@@ -158,6 +158,84 @@ ul {
   white-space: nowrap;
 }
 
+/* ---------------------------------------------------- motion & interaction
+ * One shared easing across the console: controls, rows and cards fade between
+ * states instead of snapping, and content that arrives from the API settles in
+ * rather than popping. These rules animate colour and opacity only, so no
+ * layout reflows while a pointer moves; the reduced-motion block at the end
+ * collapses all of it for readers who ask for less motion.
+ */
+html {
+  scroll-behavior: smooth;
+}
+
+a,
+button,
+select,
+input,
+textarea,
+[role="button"],
+[role="link"] {
+  transition:
+    color var(--base) var(--ease),
+    background-color var(--base) var(--ease),
+    border-color var(--base) var(--ease),
+    box-shadow var(--base) var(--ease),
+    opacity var(--fast) var(--ease);
+}
+
+.metric-card,
+.pill,
+.tag,
+.status-pill,
+.export-row,
+.scene-event-row,
+.scene-object-link,
+.session-select__control,
+.dev-table tbody tr,
+.data-table tbody tr,
+.confusion__cell,
+.calibration-hero,
+.scene-gate,
+.scene-split__card,
+.scene-notes__item,
+.eval-download,
+.eval-roc {
+  transition:
+    color var(--base) var(--ease),
+    background-color var(--base) var(--ease),
+    border-color var(--base) var(--ease),
+    box-shadow var(--base) var(--ease),
+    transform var(--base) var(--ease),
+    opacity var(--base) var(--ease);
+}
+
+/* Freshly mounted surfaces (a panel that replaces a skeleton, a card that
+ * appears with its data) settle in instead of appearing in one frame. */
+.panel,
+.scene-signature,
+.scene-board,
+.scene-notes__list {
+  animation: surface-settle 240ms var(--ease) both;
+}
+
+@keyframes surface-settle {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (hover: hover) {
+  .metric-card:hover,
+  .scene-split__card:hover,
+  .scene-notes__item:hover {
+    transform: translateY(-1px);
+  }
+}
+
 /* Phase 13.8 motion safety net: the individual reduced-motion blocks cover the
  * animated surfaces that existed when they were written, but any transition or
  * keyframe added later would slip through. This collapses every animation and
