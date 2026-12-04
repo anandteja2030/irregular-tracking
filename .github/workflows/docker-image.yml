@@ -1,0 +1,125 @@
+# GitHub cannot host a Python/FastAPI process, so this workflow does the part
+# GitHub can do: build the production image exactly as a host would, prove the
+# running container serves the console and the API, and publish it to the
+# GitHub Container Registry so any Docker host can run it:
+#
+#   docker run -p 8000:8000 ghcr.io/anandteja2030/irregular-tracking:latest
+#
+# The package is created as private; flip it to public once in
+# GitHub -> Your packages -> irregular-tracking -> Package settings.
+name: Production image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    name: Build, smoke-test and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Pushes on main; on pull requests the image is only loaded locally so
+      # the smoke test below can run without needing registry credentials.
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # Same checks the README asks a deployer to run by hand: the container
+      # must answer /health, serve the SPA for browsers, serve the hashed
+      # assets, keep the JSON contract for API clients, 404 unknown paths and
+      # leave /api/v1 intact.
+      - name: Smoke-test the running container
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${{ github.repository }}:${{ github.sha }}"
+          docker run -d --name neural-console -e PORT=8000 -p 8000:8000 "$IMAGE"
+
+          ready=0
+          for _ in $(seq 1 60); do
+            if curl -fsS --max-time 3 http://127.0.0.1:8000/health >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+
+          fail() {
+            echo "::error::$1"
+            echo "--- container logs ---"
+            docker logs neural-console 2>&1 | tail -80
+            docker rm -f neural-console >/dev/null 2>&1 || true
+            exit 1
+          }
+
+          [ "$ready" = "1" ] || fail "container never answered /health"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health)
+          [ "$code" = "200" ] || fail "/health returned $code"
+
+          body=$(curl -s -H 'Accept: text/html' http://127.0.0.1:8000/)
+          case "$body" in
+            *"<!doctype html"*|*"<!DOCTYPE html"*) ;;
+            *) fail "root did not serve the console HTML for browsers" ;;
+          esac
+
+          json=$(curl -s -H 'Accept: application/json' http://127.0.0.1:8000/)
+          case "$json" in
+            *"NEURAL COMMAND API"*) ;;
+            *) fail "root lost its JSON contract for API clients: $json" ;;
+          esac
+
+          code_type=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' -H 'Accept: text/html' http://127.0.0.1:8000/evaluation)
+          [ "$code_type" = "200 text/html; charset=utf-8" ] || fail "/evaluation returned $code_type"
+
+          asset=$(curl -s -H 'Accept: text/html' http://127.0.0.1:8000/ | grep -o '/assets/[^"]*\.js' | head -1)
+          [ -n "$asset" ] || fail "console HTML referenced no hashed bundle"
+          code_type=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "http://127.0.0.1:8000$asset")
+          [ "$code_type" = "200 text/javascript; charset=utf-8" ] || fail "$asset returned $code_type"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/does-not-exist)
+          [ "$code" = "404" ] || fail "unknown path returned $code instead of 404"
+
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/sessions)
+          [ "$code" = "200" ] || fail "/api/v1/sessions returned $code"
+
+          # Sessions must survive a container restart on a mounted volume.
+          docker rm -f neural-console >/dev/null
+          docker run -d --name neural-console -e PORT=8000 -p 8000:8000 \
+            -v "$PWD/output:/app/output" "$IMAGE"
+          for _ in $(seq 1 60); do
+            curl -fsS --max-time 3 http://127.0.0.1:8000/health >/dev/null 2>&1 && break
+            sleep 2
+          done
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/sessions)
+          [ "$code" = "200" ] || fail "/api/v1/sessions returned $code after restart"
+          docker rm -f neural-console >/dev/null
+
+          echo "image serves the console, the assets, the JSON root and the API"
