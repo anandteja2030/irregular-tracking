@@ -94,6 +94,25 @@ def test_purge_without_a_database_is_a_noop_not_an_error(tmp_path, monkeypatch):
     assert body["events"] == 0
 
 
-def test_purge_is_also_mirrored_on_the_unversioned_surface():
+def test_purge_is_also_mirrored_on_the_unversioned_surface(tmp_path, monkeypatch):
+    # This endpoint deletes persisted analysis data. It must be exercised against
+    # a throwaway database, never the configured one: an earlier version of this
+    # test reset the developer's real store when the suite ran.
+    db_path = tmp_path / "unversioned.db"
+    monkeypatch.setattr(load_config().paths, "db", str(db_path))
+    _seed(db_path)
+
+    fresh_store = SessionArtifactStore()
+    monkeypatch.setattr("src.api.purge.store", fresh_store, raising=False)
+    monkeypatch.setattr("src.api.session_store.store", fresh_store)
+
     client = TestClient(app)
-    assert client.post("/admin/reset").status_code == 200
+    response = client.post("/admin/reset")
+    assert response.status_code == 200
+    assert response.json()["purged"]["events"] == 1
+
+    conn = sqlite3.connect(db_path)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM track_events").fetchone()[0] == 0
+    finally:
+        conn.close()

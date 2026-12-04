@@ -803,7 +803,31 @@ def test_openapi_documents_each_analytics_path_once(client):
     spec = client.get("/openapi.json").json()
     keys = [key for key in spec["paths"]
             if key.startswith("/api/v1/sessions")]
-    assert len(keys) == 18
+    # Every documented session path, exactly once. Adding an endpoint updates
+    # this list deliberately instead of only bumping a bare count.
+    expected = {
+        "/api/v1/sessions",
+        "/api/v1/sessions/{session_id}",
+        "/api/v1/sessions/{session_id}/anomalies",
+        "/api/v1/sessions/{session_id}/anomalies/{event_id}",
+        "/api/v1/sessions/{session_id}/crops/{track_id}",
+        "/api/v1/sessions/{session_id}/evaluation",
+        "/api/v1/sessions/{session_id}/export/csv",
+        "/api/v1/sessions/{session_id}/frames/{frame_number}",
+        "/api/v1/sessions/{session_id}/labels",
+        "/api/v1/sessions/{session_id}/media",
+        "/api/v1/sessions/{session_id}/object-evidence",
+        "/api/v1/sessions/{session_id}/report",
+        "/api/v1/sessions/{session_id}/scene",
+        "/api/v1/sessions/{session_id}/summary",
+        "/api/v1/sessions/{session_id}/tracks",
+        "/api/v1/sessions/{session_id}/tracks/{track_id}",
+        "/api/v1/sessions/{session_id}/tracks/{track_id}/frames",
+        "/api/v1/sessions/{session_id}/tracks/{track_id}/observations",
+        "/api/v1/sessions/{session_id}/tracks/{track_id}/trajectory",
+    }
+    assert len(keys) == len(set(keys))
+    assert set(keys) == expected
     assert "/sessions" not in spec["paths"]
     for path in keys:
         for operation in spec["paths"][path].values():

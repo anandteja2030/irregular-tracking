@@ -727,6 +727,7 @@ export function EvaluationPage() {
         }
       />
 
+      {view === "agreement" ? (
       <QuantumHero
         kicker="Ground truth · measurement integrity"
         title={
@@ -779,6 +780,7 @@ export function EvaluationPage() {
           },
         ]}
       />
+      ) : null}
 
       <nav className="eval-viewswitch" aria-label="Evaluation view">
         <button
@@ -796,7 +798,16 @@ export function EvaluationPage() {
           type="button"
           className={`eval-viewswitch__button ${view === "report" ? "is-active" : ""}`.trim()}
           aria-pressed={view === "report"}
-          onClick={() => setChosenView("report")}
+          onClick={() => {
+            setChosenView("report");
+            // The document is the point of this view; bring it into sight
+            // instead of leaving the reader on the header they just left.
+            window.setTimeout(() => {
+              document
+                .getElementById("eval-report")
+                ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+            }, 0);
+          }}
         >
           Run report
           <span className="eval-viewswitch__hint mono">always available</span>
@@ -804,7 +815,7 @@ export function EvaluationPage() {
       </nav>
 
       {view === "report" ? (
-        <>
+        <div id="eval-report">
           {state !== "ready" && selectedId ? (
             <div className="eval-report-note">
               <span>
@@ -821,7 +832,7 @@ export function EvaluationPage() {
             </div>
           ) : null}
           <SessionReport sessionId={selectedId ?? ""} />
-        </>
+        </div>
       ) : (
       <div
         className={`layout-split eval-layout ${

@@ -18,7 +18,6 @@ import { SceneMovement } from "../components/SceneMovement";
 import { SceneSpatial } from "../components/SceneSpatial";
 import { SceneInvestigation } from "../components/SceneInvestigation";
 import { SceneQuantum } from "../components/SceneQuantum";
-import { ObjectRegistry } from "../components/ObjectRegistry";
 
 const FETCH_CHUNK = 500;
 const MAX_EVENTS = 2_000;
@@ -200,31 +199,6 @@ export function SceneIntelligencePage() {
               eventsTotal={events.data?.total ?? 0}
               tracksTotal={tracks.data?.total ?? 0}
               levels={session.data?.counts.levels ?? null}
-              thresholds={{
-                suspicious: config.data?.anomaly.threshold_suspicious ?? null,
-                irregular: config.data?.anomaly.threshold_irregular ?? null,
-              }}
-            />
-          </section>
-
-          <section className="scene-registry-band" aria-label="Tracked objects in this scene">
-            <ObjectRegistry
-              tracks={tracks.data?.tracks ?? []}
-              total={tracks.data?.total ?? 0}
-              sessionId={selectedId}
-              title="Objects in this scene"
-              sub="Every identity in the run · framed by scene deviation, badged with its fused level"
-              lead={
-                <>
-                  These are the same identities the Anomaly Center lists, read through the scene
-                  channel: each card below reports the scene scores measured for that object and
-                  ranks it by them. The level badge is still the fused level from the ledger — a
-                  high scene score alone means the scene was unfamiliar, it does not flag the
-                  object, and a regular object can carry scene deviation without ever being
-                  elevated.
-                </>
-              }
-              events={events.data?.rows ?? null}
               thresholds={{
                 suspicious: config.data?.anomaly.threshold_suspicious ?? null,
                 irregular: config.data?.anomaly.threshold_irregular ?? null,

@@ -247,8 +247,8 @@ export function SceneInvestigation({
                 <div className="dev-table-wrap">
                   <table className="dev-table">
                     <caption className="sr-only">
-                      Per-object peak scene deviation, scored observations, elevated events and
-                      verdict for the objects with a positive scene score
+                      Per-object peak scene deviation and scored observations for the objects
+                      with a positive scene score; the fused level is shown only for reference
                     </caption>
                     <thead>
                       <tr>
@@ -256,7 +256,7 @@ export function SceneInvestigation({
                         <th scope="col">Peak scene score</th>
                         <th scope="col">Scored obs.</th>
                         <th scope="col">Elevated</th>
-                        <th scope="col">Verdict</th>
+                        <th scope="col">Fused level</th>
                         <th scope="col">
                           <span className="sr-only">Open track</span>
                         </th>
@@ -313,7 +313,8 @@ export function SceneInvestigation({
                     </tbody>
                   </table>
                   <p className="dev-table__note">
-                    Showing the {formatNumber(positiveTracks.length)} object
+                    Scene scores only — the per-object explanation and fused verdict live in the
+                    Anomaly Center. Showing the {formatNumber(positiveTracks.length)} object
                     {positiveTracks.length === 1 ? "" : "s"} with the highest peak scene score.
                     Open a track for its full observation history.
                   </p>
