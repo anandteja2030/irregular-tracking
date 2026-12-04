@@ -30,3 +30,13 @@ services:
     healthCheckPath: /health
     # Deploy the new commit automatically after a push to main.
     autoDeployTrigger: commit
+    # Free instances have 512 MB of RAM, so the caps are set to what the
+    # engine can analyse there without being killed. Raise them if you move
+    # the service to a paid plan (2 GB on 1c-2g).
+    envVars:
+      - key: NEURAL_MAX_UPLOAD_MB
+        value: 32
+      - key: NEURAL_MAX_FRAMES_CAP
+        value: 600
+      - key: NEURAL_UPLOAD_TTL_HOURS
+        value: 2
