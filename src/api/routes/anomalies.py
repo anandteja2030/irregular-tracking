@@ -3,8 +3,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Body, Query
 
+from config.config import load_config
+from src.analysis.logger import ResultLogger
 from src.api import analytics
 from src.api import repository as repo
 from src.api.analytics_schemas import AnomalyDetail, AnomalyList
@@ -97,6 +99,16 @@ def anomaly_detail(session_id: str, event_id: int) -> dict:
             "last_frame": track["frames"]["last"],
         }
 
+    log = ResultLogger(load_config().paths.db, session=session_id)
+    try:
+        structured = log.evidence_for(session_id, row["frame"],
+                                      row["track_id"])
+        review = log.review_for(session_id, row["frame"], row["track_id"])
+        zone_events = [e for e in log.zone_events(session_id)
+                       if e.get("frame_idx") == row["frame"]]
+    finally:
+        log.close()
+
     art = analytics.artifacts(session_id)
     preview = art.previews.get(row["frame"]) if art else None
     notes = [
@@ -116,4 +128,39 @@ def anomaly_detail(session_id: str, event_id: int) -> dict:
                           if preview is not None else None),
         },
         "notes": notes,
+        "structured_evidence": structured,
+        "review": review,
+        "zone_events": zone_events,
     }
+
+
+_REVIEW_STATUSES = ("confirm", "false_positive", "needs_review")
+
+
+@router.post("/{session_id}/anomalies/{event_id}/review",
+             summary="Set the human review status of one event",
+             responses={404: {"description": "Unknown event"},
+                        422: {"description": "Invalid status"}})
+def review_anomaly(session_id: str, event_id: int,
+                   payload: dict = Body(...)) -> dict:
+    analytics.overview_or_404(analytics.validate_session_id(session_id))
+    row = repo.anomaly_event(session_id, event_id)
+    if row is None or row["level"] == "Normal":
+        raise api_error(404, "anomaly_not_found",
+                        f"Session {session_id!r} has no anomaly event "
+                        f"{event_id}.")
+    status = str(payload.get("status") or "").strip()
+    if status not in _REVIEW_STATUSES:
+        raise api_error(422, "invalid_review_status",
+                        "status must be one of " + ", ".join(_REVIEW_STATUSES))
+    note = payload.get("note")
+    reviewer = payload.get("reviewer")
+    log = ResultLogger(load_config().paths.db, session=session_id)
+    try:
+        review = log.upsert_review(session_id, row["frame"],
+                                   row["track_id"], status,
+                                   None if note is None else str(note),
+                                   None if reviewer is None else str(reviewer))
+    finally:
+        log.close()
+    return {"event_id": event_id, "review": review}

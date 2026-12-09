@@ -165,6 +165,9 @@ class TrajectoryStats:
     start: tuple[float, float]
     end: tuple[float, float]
     bbox_extent: tuple[float, float]   # (dx, dy) covered
+    revisit_ratio: float = 0.0         # share of positions in already-seen cells
+    turn_total_deg: float = 0.0        # cumulative absolute heading change
+    stop_seconds: float = 0.0          # time spent below the stop speed
 
 
 def _octant(deg: float) -> str:
@@ -195,11 +198,28 @@ class TrajectoryFeatures:
         dt_frame = max(1.0 / max(fps, 1e-6), 1e-6)
         speeds = seg / dt_frame
         direction_counts: dict[str, int] = {}
+        turn_total = 0.0
+        previous_bearing = None
         for dx, dy in steps:
             if dx == 0 and dy == 0:
                 continue
-            label = _octant(math.degrees(math.atan2(-dy, dx)))
+            bearing = math.degrees(math.atan2(-dy, dx))
+            label = _octant(bearing)
             direction_counts[label] = direction_counts.get(label, 0) + 1
+            if previous_bearing is not None:
+                turn_total += abs((bearing - previous_bearing + 540) % 360 - 180)
+            previous_bearing = bearing
+        # Revisit ratio: a coarse 8x8 grid over the track's own extent. A
+        # back-and-forth or circular path revisits cells; a straight pass does
+        # not. The grid is relative, so distance from the camera does not
+        # change the measure.
+        span_x = max(float(pts[:, 0].max() - pts[:, 0].min()), 1e-6)
+        span_y = max(float(pts[:, 1].max() - pts[:, 1].min()), 1e-6)
+        cells = [(min(7, int((x - pts[:, 0].min()) / span_x * 8)),
+                  min(7, int((y - pts[:, 1].min()) / span_y * 8)))
+                 for x, y in pts]
+        revisit_ratio = (1.0 - len(set(cells)) / len(cells)) if cells else 0.0
+        stop_seconds = float((speeds < 5.0).sum()) / max(fps, 1e-6)
         return TrajectoryStats(
             track_id=track_id,
             n_points=len(trajectory),
@@ -215,4 +235,7 @@ class TrajectoryFeatures:
             end=(float(pts[-1][0]), float(pts[-1][1])),
             bbox_extent=(float(pts[:, 0].max() - pts[:, 0].min()),
                          float(pts[:, 1].max() - pts[:, 1].min())),
+            revisit_ratio=round(revisit_ratio, 4),
+            turn_total_deg=round(turn_total, 2),
+            stop_seconds=round(stop_seconds, 3),
         )

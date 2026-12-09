@@ -262,6 +262,7 @@ class LiveSession:
             self.state = STOPPING
             wall_s = round(time.monotonic() - self.created_mono, 2)
             summaries = self.pipeline.summarize_tracks(self.fps)
+            zone_events = self.pipeline.finalize_zones(self.fps)
             scene = self.pipeline.calibrator.stats()
             self.ended_ts = _now_iso()
             result = build_result_from_observations(
@@ -280,7 +281,9 @@ class LiveSession:
                 previews=list(self.previews),
                 rows=list(self.rows),
                 summaries=summaries,
-                scene=scene)
+                scene=scene,
+                zone_events=zone_events,
+                evidence=list(self.pipeline.evidence))
             try:
                 save_session_to_db(result)
             except Exception as exc:                    # noqa: BLE001

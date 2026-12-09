@@ -1,10 +1,27 @@
-# Intelligent Irregular Object Tracking and Scene-Aware Anomaly Detection
+# NEURAL COMMAND — Intelligent Irregular Object Tracking and Scene-Aware Anomaly Detection
 
-A real Python computer-vision project (no website-only mockup): it *sees and
-tracks* coloured objects on a webcam or video file, *learns* per-object and
-scene behaviour, and *explains* what is unusual about any object, in words, on
-a live annotated view, API service and React console. All detections/verdicts
-are logged to SQLite and exportable as CSV.
+NEURAL COMMAND is an intelligent CCTV surveillance system: a real Python
+computer-vision engine (no website-only mockup) that *sees and tracks* people
+and objects on a webcam or video file, *learns* per-object and scene behaviour,
+and *explains* what is unusual, in words, on a live annotated view, API service
+and React console. All detections and verdicts are logged to SQLite and
+exportable as CSV.
+
+The scope is surveillance only, in four profiles: **banking**, **college
+campus**, **restricted area** and **general building security**. The full
+statement of identity, scope, the analytical chain and the honesty rules is in
+[`docs/PROJECT_SCOPE.md`](docs/PROJECT_SCOPE.md); the same document is served
+by `GET /api/v1/project`. It is not a traffic-only application, a generic
+detection demo or an industrial monitoring platform.
+
+| Profile | Scene | Key zones |
+| --- | --- | --- |
+| `banking` | Bank branch | teller counter, cash counter, vault door, ATM lobby |
+| `college_campus` | Campus | main gate, laboratory, exam corridor, library |
+| `restricted_area` | High-security site | perimeter, server room, equipment yard, guard post |
+| `general_security` | Institutional building | lobby, fire exit, loading bay, service corridor |
+
+Profiles are available read-only at `GET /api/v1/project/profiles`.
 
 ## What it does (objectives → modules)
 
@@ -26,7 +43,7 @@ same engine, and it is the authoritative setup guide for that stack.
 ### Architecture
 
 ```
-Browser — React 18 + TypeScript (Vite)
+Browser — React 19 + TypeScript (Vite)
         │  /api/v1  (Vite proxy in development; same origin or
         │            VITE_API_BASE_URL in a deployment)
 FastAPI — src/api
@@ -134,6 +151,8 @@ built console at an API on another origin (add that origin to
 | `NEURAL_UPLOAD_TTL_HOURS` | `24` | abandoned uploads are swept on start-up and on each new upload |
 | `NEURAL_JOB_WORKERS` | `1` | analysis workers (CPU-bound; more workers do not speed up one run) |
 | `NEURAL_MAX_FRAMES_CAP` | `5000` | largest accepted `max_frames` per job |
+| `NEURAL_API_TOKEN` | unset | when set, every mutating request needs a Bearer token or `X-API-Key` |
+| `NEURAL_SESSION_RETENTION_DAYS` | `0` | keep sessions for this many days; `0` keeps all |
 | `NEURAL_ALLOWED_ORIGINS` | localhost:5173/3000 | CORS allowlist for a cross-origin console |
 | `NEURAL_API_URL` | `http://127.0.0.1:8000` | Vite dev proxy target |
 | `VITE_API_BASE_URL` | `/api/v1` | API base baked into a production console build |
@@ -158,6 +177,31 @@ process-local and reset on restart, which `/system` reports explicitly.
    `/frames/{n}`, `/evaluation`.
 6. Exports: `/sessions/{id}/export/csv?dataset=events|tracks` and
    `/sessions/{id}/report` (markdown, `?download=true` for attachment).
+
+### Zones, evidence and human review
+
+Typed zones live in the analysis database and are loaded by the next run. Each
+zone has a type (`public`, `restricted`, `staff_only`, `sensitive`, `entry`,
+`exit`, `monitoring`, `custom`), its own dwell limit, alert cooldown and
+severity, optional allowed classes and roles, an explicit access rule, and
+rectangle or polygon geometry in relative coordinates. A zone can be bound to
+one camera id; an empty camera id applies to every camera.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET/POST /api/v1/zones`, `PUT/DELETE /api/v1/zones/{id}` | zone management |
+| `GET /api/v1/sessions/{id}/zone-events` | entry, exit, dwell and repeat events |
+| `GET /api/v1/sessions/{id}/anomalies/{event}` | adds `structured_evidence`, `review`, `zone_events` |
+| `POST /api/v1/sessions/{id}/anomalies/{event}/review` | `confirm`, `false_positive` or `needs_review` |
+| `POST /api/v1/project/profiles/{id}/apply` | apply a profile to new zone defaults |
+| `GET /api/v1/sources/rtsp?url=rtsp://…` | probe an RTSP stream; credentials are redacted |
+| `GET /api/v1/admin/audit` | recent mutating requests |
+| `DELETE /api/v1/admin/sessions/{id}` | delete one session and its rows |
+
+The console adds a **Zone Control** page and shows the structured evidence
+record plus the three review actions inside the anomaly investigation panel.
+The RTSP endpoint is a probe only: the job API still accepts a sample or an
+upload, not an RTSP URL.
 
 ### Live webcam tracking
 
@@ -202,7 +246,7 @@ shows the measured rate. A capture is capped at 18,000 frames (~25 min at
 | --- | --- |
 | Fixed thresholds that do not travel between scenes | Speed, direction and fusion bands are learned per run by the calibrator; `/scene` exposes the baseline and its readiness. |
 | Objects judged only against themselves | A scene-relative score compares each object with surrounding flow, and fusion weights all three channels. |
-| Requires a labelled anomaly dataset | Isolation Forest plus statistical rules are unsupervised; labels are only used by the read-only evaluation surface. |
+| Requires a labelled anomaly dataset | Isolation Forest plus statistical rules are unsupervised; labels are only used by the evaluation surface. |
 | Scores without a reason | Every observation carries triggered rules, an ML note, a scene note and a human-readable `why`. |
 | Heavy deep models on modest hardware | Classical OpenCV detection, Kalman/Hungarian tracking and scikit-learn, no GPU requirement. |
 | Normal behaviour must be defined by hand | Calibration starts automatically and keeps updating; zones and weights are optional overrides. |
@@ -247,9 +291,11 @@ breaks a line or leaves a bar empty; it is never drawn as zero.
 - **Legacy databases remain readable.** Old sessions keep their events and
   summaries; they simply have no stored trajectory or calibration snapshot
   until they are analysed again.
-- **Ground-truth labels cannot be edited from the console.** The evaluation
-  surface is read-only: the API reports stored labels, but no write endpoint
-  exists yet.
+- **Ground-truth labels are written per track, not per observation.**
+  `POST /api/v1/sessions/{id}/labels` labels every persisted observation of the
+  listed tracks (`Normal` / `Anomaly`) and `DELETE` clears them again; the
+  Label Studio panel is the console surface for that. There is no per-frame or
+  per-box relabelling, so a label always covers a whole track.
 - **No annotated video is produced or downloadable.** Only decimated preview
   frames (JPEG, every 6th frame, max 240) are retained, for the most recent
   four sessions in memory.
@@ -354,6 +400,7 @@ src/evaluation/             JSON benchmark annotations, pipeline-output adapter,
                             IoU matching, detection/tracking/anomaly metrics,
                             reports
 src/anomaly/                rule engine, Isolation Forest, weighted fusion
+src/profiles/               project identity, scope and the four CCTV profiles
 src/ui/visualization.py     OpenCV overlays (boxes, IDs, trails, HUD)
 src/ui/session.py           backward-compatible analysis shim
 src/ui/report.py            markdown session report builder
@@ -535,6 +582,15 @@ and the baseline detector is not replaced.
   can, in edge cases, swap IDs (an intrinsic limitation of IoU/position-only
   matching without appearance features); the colour/shape labels attached at
   birth keep human-readable context. This is documented, not hidden.
+- **The detector names only what it was trained on, and only the allow-listed
+  part of it.** `config.detector.classes` defaults to a surveillance set
+  (person, backpack, handbag, suitcase, umbrella, chair, bench, car, truck,
+  bus, motorcycle, bicycle), so the 80-class COCO model never turns a sports
+  ball or a toilet into a surveillance track. Set it to `[]` to track every
+  COCO class. `GET /system` reports the model, its real load status and the
+  effective class list. The colour/contour engine used for the synthetic
+  samples reports no semantic class at all - it names colour and shape only -,
+  and nothing here claims a face, an identity, a weapon or an intent.
 - Positions/velocities are in pixels and px/s; adding a homography for
   real-world m/s would be a natural next step.
 - API previews keep every ~6th frame, downscaled to 640 px wide, and the

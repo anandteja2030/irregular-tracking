@@ -33,6 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.api import API_VERSION
+from src.profiles import PROJECT_SUBTITLE, PROJECT_TITLE
 from src.api.middleware import RequestBodyLimitMiddleware
 from src.api.routes import admin as admin_routes
 from src.api.routes import anomalies as anomaly_routes
@@ -41,18 +42,23 @@ from src.api.routes import evaluation as evaluation_routes
 from src.api.routes import jobs as job_routes
 from src.api.routes import live as live_routes
 from src.api.routes import media as media_routes
+from src.api.routes import project as project_routes
 from src.api.routes import scene as scene_routes
 from src.api.routes import sessions as session_routes
 from src.api.routes import sources as source_routes
 from src.api.routes import system as system_routes
 from src.api.routes import tracks as track_routes
 from src.api.routes import videos as video_routes
+from src.api.routes import zones as zone_routes
+from src.api.security import SecurityMiddleware
 
 _DEFAULT_ORIGINS = ("http://localhost:5173,http://127.0.0.1:5173,"
                     "http://localhost:3000,http://127.0.0.1:3000")
 
 _TAGS_METADATA = [
     {"name": "system", "description": "Liveness and measured runtime status."},
+    {"name": "project", "description": "Project identity, scope and the four "
+                                    "surveillance profiles (read-only)."},
     {"name": "config", "description": "Engine configuration: read, patch, reset."},
     {"name": "sources", "description": "Bundled sample footage with real metadata."},
     {"name": "videos", "description": "Validated video uploads."},
@@ -62,6 +68,7 @@ _TAGS_METADATA = [
     {"name": "sessions", "description": "Persisted sessions: metadata, counts, summary."},
     {"name": "tracks", "description": "Tracked objects, observations and trajectories."},
     {"name": "anomalies", "description": "Suspicious/Irregular events and evidence."},
+    {"name": "zones", "description": "Typed zones, geometry and lifecycle events."},
     {"name": "media", "description": "Preview frame media and availability metadata."},
     {"name": "scene", "description": "Calibration, movement baseline and deviations."},
     {"name": "evaluation", "description": "Ground-truth metrics, CSV and report exports."},
@@ -78,6 +85,12 @@ async def _lifespan(app: FastAPI):
         cleanup_stale(active_refs=manager.active_upload_refs())
     except OSError:
         pass
+    # Optional retention: 0 keeps every session (the historical behaviour).
+    try:
+        from src.api.retention import purge_expired_sessions
+        purge_expired_sessions()
+    except Exception:                                  # noqa: BLE001
+        pass
     yield
     manager.cancel_all()
     live_manager.cancel_all()
@@ -88,13 +101,18 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="NEURAL COMMAND API",
         version=API_VERSION,
-        summary="Intelligent surveillance & anomaly intelligence backend",
+        summary=PROJECT_SUBTITLE,
         description=(
-            "Session, track, anomaly, scene, evaluation and media analytics on "
-            "top of the existing OpenCV pipeline, Kalman/Hungarian tracking, "
-            "scene calibration and rule + Isolation Forest scoring. Every "
-            "figure comes from the session's persisted results; fields that "
-            "were never recorded are returned as null with an explanation."),
+            "CCTV surveillance backend for object detection, tracking, "
+            "movement intelligence, scene-aware anomaly detection and "
+            "evidence-backed human review, built on the existing OpenCV "
+            "pipeline, Kalman/Hungarian tracking, scene calibration and "
+            "rule + Isolation Forest scoring. Session, track, anomaly, "
+            "scene, evaluation and media analytics return the session's "
+            "persisted results; fields that were never recorded are null "
+            "with an explanation. `GET /project` states the project scope, "
+            "the four application profiles and the implementation state of "
+            "each analytical stage."),
         openapi_tags=_TAGS_METADATA,
         lifespan=_lifespan,
         docs_url="/docs",
@@ -107,12 +125,15 @@ def create_app() -> FastAPI:
                os.environ.get("NEURAL_ALLOWED_ORIGINS", _DEFAULT_ORIGINS).split(",")
                if o.strip()]
     # Add the body guard first so CORS is the outer layer and can decorate its
-    # 413 responses with the same headers as every other API response.
+    # 413 responses with the same headers as every other API response. The
+    # optional token gate sits inside CORS and outside the body guard.
     app.add_middleware(RequestBodyLimitMiddleware)
+    app.add_middleware(SecurityMiddleware)
     app.add_middleware(CORSMiddleware, allow_origins=origins,
                        allow_methods=["*"], allow_headers=["*"])
 
-    routers = (system_routes.router, config_routes.router, source_routes.router)
+    routers = (system_routes.router, config_routes.router,
+               project_routes.router, source_routes.router)
     for router in routers:
         app.include_router(router)
     for router in routers:                    # versioned mirror for the SPA
@@ -123,7 +144,8 @@ def create_app() -> FastAPI:
         app.include_router(router, prefix="", include_in_schema=False)
     analytics_routers = (session_routes.router, track_routes.router,
                          anomaly_routes.router, media_routes.router,
-                         scene_routes.router, evaluation_routes.router)
+                         scene_routes.router, evaluation_routes.router,
+                         zone_routes.router)
     for router in analytics_routers:
         app.include_router(router, prefix="/api/v1")
         app.include_router(router, prefix="", include_in_schema=False)

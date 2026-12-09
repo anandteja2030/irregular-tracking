@@ -1,6 +1,14 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import type { ResourceState } from "../hooks/useResource";
-import type { AnomalyDetail, AnomalyItem } from "../lib/types";
+import type {
+  AnomalyDetail,
+  AnomalyItem,
+  AnomalyReview,
+  ReviewStatus,
+  StructuredEvidence,
+} from "../lib/types";
+import { api, describeError } from "../lib/api";
 import { anomalyTypeLabel } from "../lib/anomalies";
 import { formatNumber } from "../lib/format";
 import { classLabel, formatTrackId, formatUtc } from "../lib/tracks";
@@ -217,6 +225,16 @@ function EventBody({
         )}
       </section>
 
+      {event.structured_evidence && (
+        <StructuredEvidenceSection evidence={event.structured_evidence} />
+      )}
+
+      <ReviewControls
+        sessionId={sessionId}
+        eventId={event.event_id}
+        initial={event.review ?? null}
+      />
+
       <section className="event-track-context" aria-labelledby="event-track-title">
         <div className="event-section-head">
           <span className="note__label" id="event-track-title">
@@ -265,6 +283,127 @@ function EventBody({
         </div>
       )}
     </div>
+  );
+}
+
+function StructuredEvidenceSection({
+  evidence,
+}: {
+  evidence: StructuredEvidence;
+}) {
+  return (
+    <section className="event-evidence" aria-labelledby="structured-evidence-title">
+      <div className="event-section-head">
+        <span className="note__label" id="structured-evidence-title">
+          Evidence record
+        </span>
+        <span className="tag">{evidence.severity}</span>
+      </div>
+      <p className="event-explanation">{evidence.reason}</p>
+      <div className="event-motion">
+        <div>
+          <span className="note__label">Camera</span>
+          <p className="mono event-motion__value">
+            {evidence.camera ?? "not recorded"}
+          </p>
+        </div>
+        <div>
+          <span className="note__label">Expected baseline</span>
+          <p className="mono event-motion__value">
+            {evidence.expected.scene_ready
+              ? `p90 ${formatNumber(evidence.expected.speed_p90_px_s, 1)} px/s`
+              : "scene not calibrated"}
+          </p>
+        </div>
+        <div>
+          <span className="note__label">Recommended action</span>
+          <p className="event-motion__value">{evidence.recommended_action}</p>
+        </div>
+      </div>
+      {evidence.measurements.length > 0 ? (
+        <ul className="rule-list">
+          {evidence.measurements.map((item, index) => (
+            <li className="rule-card" key={`${item.type}-${index}`}>
+              <div className="rule-card__head">
+                <span className="mono rule-card__name">{item.type}</span>
+                <span className="tag">{item.source}</span>
+              </div>
+              <p className="rule-card__description mono">
+                measured {item.measured ?? "—"} {item.unit}
+                {" · expected "}
+                {item.expected ?? "not measured"}
+                {item.expected === null ? "" : ` ${item.unit}`}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="hint hint--flush">No measurement was recorded.</p>
+      )}
+    </section>
+  );
+}
+
+const REVIEW_LABELS: { status: ReviewStatus; label: string }[] = [
+  { status: "confirm", label: "Confirm event" },
+  { status: "false_positive", label: "Mark false positive" },
+  { status: "needs_review", label: "Needs further review" },
+];
+
+function ReviewControls({
+  sessionId,
+  eventId,
+  initial,
+}: {
+  sessionId: string;
+  eventId: number;
+  initial: AnomalyReview | null;
+}) {
+  const [review, setReview] = useState<AnomalyReview | null>(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const setStatus = async (status: ReviewStatus) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api.reviewAnomaly(sessionId, eventId, { status });
+      setReview(result.review ?? null);
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="event-evidence" aria-labelledby="review-title">
+      <div className="event-section-head">
+        <span className="note__label" id="review-title">
+          Human review
+        </span>
+        <span className="tag">{review?.status ?? "unreviewed"}</span>
+      </div>
+      <div className="event-frame-actions__buttons">
+        {REVIEW_LABELS.map((item) => (
+          <button
+            key={item.status}
+            className="btn btn--quiet btn--sm"
+            onClick={() => setStatus(item.status)}
+            disabled={busy}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {review?.updated_ts && (
+        <p className="hint hint--flush">
+          Reviewed {formatUtc(review.updated_ts)}
+          {review.reviewer ? ` by ${review.reviewer}` : ""}
+        </p>
+      )}
+      {error && <p className="hint hint--warn">{error}</p>}
+    </section>
   );
 }
 

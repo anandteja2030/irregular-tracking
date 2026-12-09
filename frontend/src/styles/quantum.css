@@ -1435,6 +1435,140 @@ button:focus-visible,
   border-color: rgba(61, 255, 192, 0.3);
 }
 
+/* ------------------------------------------------------- architecture map */
+.arch {
+  display: grid;
+  gap: 12px;
+}
+
+.arch__block {
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid rgba(140, 200, 255, 0.12);
+  background: linear-gradient(160deg, rgba(15, 24, 50, 0.7), rgba(6, 11, 26, 0.85));
+}
+
+.arch__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  padding: 10px 15px;
+  border-bottom: 1px solid rgba(140, 200, 255, 0.1);
+  background: rgba(56, 245, 255, 0.035);
+}
+
+.arch__phase {
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+
+.arch__note {
+  font-size: 11px;
+  color: var(--ink-30);
+}
+
+.arch__list {
+  position: relative;
+  margin: 0;
+  padding: 9px 0;
+  list-style: none;
+}
+
+.arch__list::before {
+  content: "";
+  position: absolute;
+  top: 24px;
+  bottom: 24px;
+  left: 29px;
+  width: 1px;
+  background: linear-gradient(180deg, rgba(56, 245, 255, 0.28), rgba(56, 245, 255, 0.05));
+}
+
+.arch__step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr);
+  gap: 14px;
+  padding: 7px 16px 7px 14px;
+}
+
+.arch__code {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 22px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--accent-bright);
+  border: 1px solid rgba(56, 245, 255, 0.3);
+  background: #0a1326;
+}
+
+.arch__title {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #ecfbff;
+}
+
+.arch__detail {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-45);
+}
+
+.arch__branch {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.arch__option {
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(56, 245, 255, 0.2);
+  background: rgba(56, 245, 255, 0.05);
+}
+
+.arch__option-label {
+  display: block;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-30);
+}
+
+.arch__option-engine {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: #eafaff;
+}
+
+@media (max-width: 720px) {
+  .arch__step {
+    grid-template-columns: 26px minmax(0, 1fr);
+    gap: 11px;
+    padding: 7px 12px 7px 11px;
+  }
+
+  .arch__code {
+    width: 26px;
+  }
+
+  .arch__list::before {
+    left: 24px;
+  }
+}
+
 /* ---------------------------------------------------- small screen hygiene */
 @media (max-width: 1180px) {
   .quantum-hero {

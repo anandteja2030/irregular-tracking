@@ -70,9 +70,15 @@ class DetectorConfig:
     min_box_px: int = 16           # reject boxes smaller than this per side
     max_box_fraction: float = 0.95  # reject a box covering almost the whole frame
     max_detections: int = 40
-    # Empty means "every class the model knows" (all 80 COCO names). Set a
-    # subset to restrict tracking to those classes only.
-    classes: tuple = ()
+    # Surveillance allow-list: what a CCTV scene actually cares about - people,
+    # the objects they carry, seating and vehicles. Everything the model knows
+    # but a surveillance floor does not need (sports ball, toilet, traffic
+    # light) is dropped instead of becoming a track, so the system never claims
+    # a class nobody asked for. Set this to an empty tuple to track every one of
+    # the 80 COCO names again.
+    classes: tuple = ("person", "backpack", "handbag", "suitcase", "umbrella",
+                      "chair", "bench", "car", "truck", "bus", "motorcycle",
+                      "bicycle")
 
 
 @dataclass
@@ -145,8 +151,8 @@ class ZoneConfig:
 
 @dataclass
 class DashboardConfig:
-    page_title: str = ("NEURAL COMMAND - Intelligent Irregular Object "
-                       "Tracking")
+    page_title: str = ("NEURAL COMMAND — Intelligent Irregular Object "
+                       "Tracking and Scene-Aware Anomaly Detection")
 
 
 @dataclass

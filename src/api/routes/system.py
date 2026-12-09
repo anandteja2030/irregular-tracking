@@ -14,6 +14,7 @@ from src.api import API_VERSION
 from src.api.probe import VIDEO_EXTENSIONS
 from src.api.settings import settings as api_settings
 from src.api.uploads import ALLOWED_EXTENSIONS, ALLOWED_MIME_TYPES
+from src.video.object_detector import get_object_detector
 
 router = APIRouter(tags=["system"])
 
@@ -23,6 +24,28 @@ def _pkg(name: str) -> str | None:
         return version(name)
     except PackageNotFoundError:
         return None
+
+
+def _detector_status(cfg) -> dict:
+    """Measured detector capability: what it is, and what it will not name."""
+    detector = get_object_detector()
+    allowed = sorted({str(n).lower() for n in cfg.detector.classes})
+    return {
+        "model": "YOLOv4-tiny (COCO, 80 classes)",
+        "available": detector.available,
+        "unavailable_reason": detector.error,
+        "classes": allowed,
+        "classes_all": not allowed,
+        "classes_note": (
+            "Empty allow-list: every COCO class the model knows can become a "
+            "track." if not allowed else
+            "Detections outside this allow-list are not tracked. Only classes "
+            "the model names are reported; the colour/contour engine used for "
+            "synthetic clips reports no class at all."),
+        "confidence": cfg.detector.confidence,
+        "nms_iou": cfg.detector.nms_iou,
+        "input_size": cfg.detector.input_size,
+    }
 
 
 @router.get("/health", summary="Liveness probe")
@@ -93,6 +116,9 @@ def system_status() -> dict:
             "extensions": sorted(ALLOWED_EXTENSIONS),
             "mime_types": sorted(ALLOWED_MIME_TYPES),
         },
+        # What the detector can name, stated instead of assumed. `available`
+        # is a real load result (the shared detector instance), not a flag.
+        "detector": _detector_status(cfg),
         "configuration": {
             "writable": True,
             "persistence": "process_local",

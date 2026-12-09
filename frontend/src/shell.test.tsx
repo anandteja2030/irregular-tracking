@@ -47,13 +47,14 @@ describe("shell navigation", () => {
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const links = within(nav).getAllByRole("link");
 
-    expect(links).toHaveLength(7);
+    expect(links).toHaveLength(8);
     const expected = [
       ["Command Overview", "/"],
       ["Video Studio", "/video-studio"],
       ["Track Explorer", "/tracks"],
       ["Anomaly Center", "/anomalies"],
       ["Scene Intelligence", "/scene"],
+      ["Zone Control", "/zones"],
       ["Evaluation & Reports", "/evaluation"],
       ["System Settings", "/settings"],
     ] as const;

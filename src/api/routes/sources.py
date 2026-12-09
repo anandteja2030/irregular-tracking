@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from config.config import load_config
 from src.api.probe import is_video_file, probe_video
+from src.video.rtsp import probe_rtsp
 
 router = APIRouter(tags=["sources"])
 
@@ -44,3 +45,14 @@ def list_sources() -> dict:
         "invalid": len(entries) - valid,
         "sources": entries,
     }
+
+
+@router.get("/sources/rtsp", summary="Probe an RTSP / IP-camera stream")
+def probe_rtsp_source(url: str = Query(
+        ..., description="rtsp:// or rtsps:// stream URL")) -> dict:
+    """Measured metadata from one real connection attempt.
+
+    Credentials in the URL are redacted from the response. A failed probe
+    reports the real error; it never claims a camera is reachable.
+    """
+    return probe_rtsp(url)

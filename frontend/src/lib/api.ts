@@ -38,6 +38,10 @@ import type {
   TrackList,
   TrajectoryResponse,
   UploadRecord,
+  Zone,
+  ZoneEvent,
+  ZoneList,
+  ReviewStatus,
 } from "./types";
 
 const RAW_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
@@ -501,6 +505,49 @@ export const api = {
   anomalyDetail: (sessionId: string, eventId: number, signal?: AbortSignal) =>
     request<AnomalyDetail>(
       `${sessionPath(sessionId)}/anomalies/${eventId}`,
+      { signal },
+    ),
+  reviewAnomaly: (
+    sessionId: string,
+    eventId: number,
+    body: { status: ReviewStatus; note?: string; reviewer?: string },
+    signal?: AbortSignal,
+  ) =>
+    request<{ event_id: number; review: AnomalyDetail["review"] }>(
+      `${sessionPath(sessionId)}/anomalies/${eventId}/review`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      },
+    ),
+
+  /* --------------------------------------------------------------- zones */
+  zones: (signal?: AbortSignal) =>
+    request<ZoneList>("/zones", { signal }),
+  createZone: (body: Partial<Zone>, signal?: AbortSignal) =>
+    request<{ zone: Zone }>("/zones", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  updateZone: (zoneId: string, body: Partial<Zone>, signal?: AbortSignal) =>
+    request<{ zone: Zone }>(`/zones/${encodeURIComponent(zoneId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  deleteZone: (zoneId: string, signal?: AbortSignal) =>
+    request<{ deleted: boolean; id: string }>(
+      `/zones/${encodeURIComponent(zoneId)}`,
+      { method: "DELETE", signal },
+    ),
+  zoneEvents: (sessionId: string, signal?: AbortSignal) =>
+    request<{ session: string; count: number; events: ZoneEvent[] }>(
+      `${sessionPath(sessionId)}/zone-events`,
       { signal },
     ),
 

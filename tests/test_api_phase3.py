@@ -810,6 +810,7 @@ def test_openapi_documents_each_analytics_path_once(client):
         "/api/v1/sessions/{session_id}",
         "/api/v1/sessions/{session_id}/anomalies",
         "/api/v1/sessions/{session_id}/anomalies/{event_id}",
+        "/api/v1/sessions/{session_id}/anomalies/{event_id}/review",
         "/api/v1/sessions/{session_id}/crops/{track_id}",
         "/api/v1/sessions/{session_id}/evaluation",
         "/api/v1/sessions/{session_id}/export/csv",
@@ -825,6 +826,7 @@ def test_openapi_documents_each_analytics_path_once(client):
         "/api/v1/sessions/{session_id}/tracks/{track_id}/frames",
         "/api/v1/sessions/{session_id}/tracks/{track_id}/observations",
         "/api/v1/sessions/{session_id}/tracks/{track_id}/trajectory",
+        "/api/v1/sessions/{session_id}/zone-events",
     }
     assert len(keys) == len(set(keys))
     assert set(keys) == expected

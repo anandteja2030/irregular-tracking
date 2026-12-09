@@ -19,6 +19,7 @@ import { VideoStudioPage } from "./pages/VideoStudioPage";
 import { TrackExplorerPage } from "./pages/TrackExplorerPage";
 import { AnomalyCenterPage } from "./pages/AnomalyCenterPage";
 import { SceneIntelligencePage } from "./pages/SceneIntelligencePage";
+import { ZonesPage } from "./pages/ZonesPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
@@ -81,6 +82,7 @@ export function AppRoutes() {
         <Route path="/tracks" element={<TrackExplorerPage />} />
         <Route path="/anomalies" element={<AnomalyCenterPage />} />
         <Route path="/scene" element={<SceneIntelligencePage />} />
+        <Route path="/zones" element={<ZonesPage />} />
         <Route path="/evaluation" element={<EvaluationPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />

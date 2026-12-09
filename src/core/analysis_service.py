@@ -104,6 +104,8 @@ class SessionResult:
     track_points: dict = field(default_factory=dict)   # track_id -> [(f, x, y)]
     scene: object = None                            # SceneStats
     summaries: list = field(default_factory=list)    # pipeline track summaries
+    zone_events: list = field(default_factory=list)  # zone lifecycle events
+    evidence: list = field(default_factory=list)     # structured evidence rows
     error: str | None = None
 
     @property
@@ -315,6 +317,8 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             if stage is not None:
                 stage("summarising")
             summaries = pipeline.summarize_tracks(fps)
+            zone_events = pipeline.finalize_zones(fps)
+            evidence = list(pipeline.evidence)
             scene = pipeline.calibrator.stats()
             n_available = vs.frame_count() or processed
 
@@ -331,7 +335,8 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             frame_width=width, frame_height=height,
             frames_available=n_available, frames_processed=processed,
             max_frames=max_frames, previews=previews, obs=obs, tracks=tracks,
-            track_points=track_points, scene=scene, summaries=summaries)
+            track_points=track_points, scene=scene, summaries=summaries,
+            zone_events=zone_events, evidence=evidence)
     except (OSError, TypeError, ValueError, cv2.error) as exc:
         return SessionResult(
             session=session, source_label=source_label, source_path=str(src),
@@ -351,7 +356,8 @@ def build_result_from_observations(
         fps: float, frame_width: int, frame_height: int,
         frames_processed: int, max_frames: int | None,
         previews: list[PreviewFrame], rows: list[dict], summaries: list,
-        scene) -> SessionResult:
+        scene, zone_events: list | None = None,
+        evidence: list | None = None) -> SessionResult:
     """Assemble a `SessionResult` from already-processed pipeline output.
 
     Used by live-camera sessions, whose frames are scored one at a time by
@@ -368,7 +374,8 @@ def build_result_from_observations(
         frame_height=frame_height, frames_available=frames_processed,
         frames_processed=frames_processed, max_frames=max_frames,
         previews=previews, obs=obs, tracks=tracks, track_points=track_points,
-        scene=scene, summaries=summaries)
+        scene=scene, summaries=summaries,
+        zone_events=list(zone_events or []), evidence=list(evidence or []))
 
 
 def _track_tables(obs: pd.DataFrame, summaries: list, fps: float
@@ -514,7 +521,10 @@ def save_session_to_db(result: SessionResult) -> dict:
             for s in result.summaries:
                 log.log_track_summary(s["stats"], s["color"], s["shape"],
                                       s["first_frame"], s["last_frame"],
-                                      class_name=s.get("class_name"))
+                                      class_name=s.get("class_name"),
+                                      end_reason=s.get("end_reason"))
+            log.log_zone_events(result.session, result.zone_events)
+            log.log_evidence(result.session, result.evidence)
             log.log_run({
                 "session": result.session, "source": result.source_label,
                 "kind": result.source_kind, "synthetic": result.is_synthetic,

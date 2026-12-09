@@ -449,6 +449,12 @@ class AnomalyDetail(AnomalyItem):
     track: AnomalyTrackContext | None
     frame_info: EventFrameInfo
     notes: list[str]
+    # Persisted structured evidence (measured/expected/unit/source), the
+    # operator review status, and the zone events on this frame. All three are
+    # null/empty when the session predates them.
+    structured_evidence: dict | None = None
+    review: dict | None = None
+    zone_events: list[dict] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------- media

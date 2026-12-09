@@ -66,6 +66,16 @@ def test_system_reports_measured_environment(client: TestClient):
     assert "video/mp4" in body["formats"]["mime_types"]
     assert body["configuration"]["persistence"] == "process_local"
     assert body["configuration"]["resets_on_restart"] is True
+    # The detector states the classes it tracks instead of leaving them to be
+    # guessed: a surveillance allow-list, and a real load result.
+    detector = body["detector"]
+    assert detector["model"].startswith("YOLOv4-tiny")
+    assert detector["classes_all"] is False
+    for name in ("person", "backpack", "suitcase", "car"):
+        assert name in detector["classes"]
+    assert "toilet" not in detector["classes"]
+    assert 0 < detector["confidence"] < 1
+    assert detector["available"] is True, detector["unavailable_reason"]
 
 
 # ------------------------------------------------------------------- config

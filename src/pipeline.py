@@ -22,10 +22,13 @@ import numpy as np
 
 from config.config import load_config
 from src.analysis.calibration import ScenarioCalibrator
+from src.analysis.episodes import EpisodeGrouper
+from src.analysis.evidence import build_evidence
 from src.analysis.features import TrackFeatureExtractor, TrajectoryFeatures
 from src.anomaly.fusion import AnomalyFusion, explain
+from src.zones import ZoneEventTracker, load_enabled_zones
 from src.ui.visualization import (draw_calibration_badge, draw_tracked_objects,
-                                  draw_zones)
+                                  draw_zone_models, draw_zones)
 from src.tracking.track_manager import TrackManager, TrackedObject
 from src.video.detection import ContourDetector, HSVColorDetector, ShapeDetector
 from src.video.preprocessing import Preprocessor
@@ -52,6 +55,8 @@ class TrackingPipeline:
                  render_every: int = 1):
         cfg = load_config()
         self.cfg = cfg
+        self.session = session
+        self.camera = session          # override with a stable camera id if known
         self.preprocessor = Preprocessor(cfg.preprocess)
         self.color_detector = HSVColorDetector(cfg.color)
         self.shape_detector = ShapeDetector(cfg.shape)
@@ -77,6 +82,15 @@ class TrackingPipeline:
         self.n_frames = 0
         self._zone_dwell: dict[int, float] = {}  # track_id -> seconds inside a zone
         self._frame_size: tuple[int, int] = (1, 1)   # (w, h) of the current frame
+        # Zone v2: typed zones from the database (legacy config as fallback),
+        # a lifecycle tracker, and the events/evidence this run produced.
+        self.zones = load_enabled_zones(cfg.paths.db, camera=self.camera)
+        self.zone_tracker = ZoneEventTracker(self.zones)
+        self.zone_events: list[dict] = []
+        self.evidence: list[dict] = []
+        self.episodes = EpisodeGrouper()
+        self._zone_context: dict[int, list[dict]] = {}
+        self._nearest: dict[int, float] = {}
         # Live-only: add a background-subtraction mask so real-world moving
         # objects are found even when they are dark, grey or low-saturation.
         # File runs keep the calibrated colour path unchanged.
@@ -106,6 +120,7 @@ class TrackingPipeline:
         self.n_frames += 1
         h, w = bgr.shape[:2]
         self._frame_size = (w, h)
+        self.tracker.frame_size = (w, h)
 
         pm = self.preprocessor.process(bgr)
         if self.object_detector is not None:
@@ -121,6 +136,8 @@ class TrackingPipeline:
                                               * pm.bgr.shape[1])
         else:
             dets = self._candidate_detections(pm, frame_idx)
+        for det in dets:
+            det.appearance = self._appearance_hist(bgr, det.bbox)
         tracked = self.tracker.update(dets, frame_idx)
         if self.report_candidates:
             # Observed identities only: a Kalman coast is not a visible object.
@@ -131,6 +148,20 @@ class TrackingPipeline:
             tracked = [o for o in tracked if o.confirmed]
         scene_stats = self.calibrator.stats()
 
+        # Zone lifecycle runs on every reported object. `tick` closes a
+        # presence only after the miss tolerance, so one dropped detection
+        # does not create a false exit/entry pair.
+        self.zone_events.extend(self.zone_tracker.tick(frame_idx, fps))
+        self._zone_context = {}
+        for obj in tracked:
+            events = self.zone_tracker.update(
+                obj.track_id, obj.centroid, frame_idx, fps, (w, h),
+                class_name=obj.class_name, box_wh=obj.box_wh)
+            self.zone_events.extend(events)
+            self._zone_context[obj.track_id] = self.zone_tracker.context(
+                obj.track_id, frame_idx, fps)
+        self._nearest = self._nearest_distances(tracked)
+
         entries = [self._observe_and_classify(o, fps, scene_stats, frame_idx)
                    for o in tracked]
         # calibration learns AFTER scoring this frame's objects
@@ -139,6 +170,7 @@ class TrackingPipeline:
         if self.render_every <= 1 or frame_idx % self.render_every == 0:
             annotated = draw_zones(bgr, self.cfg.zone.zones
                                    if self.cfg.zone.enabled else [])
+            annotated = draw_zone_models(annotated, self.zones)
             annotated = draw_tracked_objects(annotated, entries)
             annotated = draw_calibration_badge(annotated, scene_stats.ready,
                                                scene_stats.n_samples)
@@ -345,9 +377,11 @@ class TrackingPipeline:
         traj_stats = TrajectoryFeatures.from_track(list(obj.trajectory), fps,
                                                    obj.track_id)
         zone_hit = self._zone_state(obj.track_id, obj.centroid, fps)
-        signals = self.fusion.rule_engine.evaluate(snap, scene_stats,
-                                                   traj=traj_stats,
-                                                   zone=zone_hit)
+        zone_context = self._zone_context.get(obj.track_id, [])
+        signals = self.fusion.rule_engine.evaluate(
+            snap, scene_stats, traj=traj_stats, zone=zone_hit,
+            zone_context=zone_context,
+            nearest_px=self._nearest.get(obj.track_id))
         ml_score, ml_why = self.fusion.detector.score(snap)
         scene_score, scene_why = self.calibrator.scene_relative(snap, scene_stats)
         verdict = self.fusion.fuse(signals, ml_score, scene_score)
@@ -355,7 +389,16 @@ class TrackingPipeline:
         # detector stream learns normal patterns (after scoring)
         self.fusion.detector.observe(snap)
 
-        return {
+        level = verdict.level
+        episode_id = self.episodes.assign(obj.track_id, frame_idx, level)
+        zone_name = zone_context[0]["zone_name"] if zone_context else (
+            zone_hit[0] if zone_hit else None)
+        zone_id = zone_context[0]["zone_id"] if zone_context else None
+        severity = (zone_context[0]["severity"] if zone_context
+                    else ("high" if level == "Irregular" else
+                          "medium" if level == "Suspicious" else
+                          "informational"))
+        entry = {
             "frame_idx": frame_idx,
             "track_id": obj.track_id,
             "misses": int(getattr(obj, "misses", 0)),
@@ -381,10 +424,58 @@ class TrackingPipeline:
                        "description": s.description} for s in signals],
             "ml_note": ml_why,
             "scene_note": scene_why,
-            "in_zone": (zone_hit[0] if zone_hit else None),
+            "in_zone": zone_name,
             "zone_dwell_s": (round(zone_hit[1], 2) if zone_hit else 0.0),
+            "zone_id": zone_id,
+            "zones": zone_context,
+            "zone_events": [e for e in self.zone_events
+                            if e["track_id"] == obj.track_id
+                            and e["frame_idx"] == frame_idx],
+            "camera": self.session,
+            "severity": severity,
+            "category": (signals[0].rule if signals else None),
+            "episode_id": episode_id,
             "snapshot": snap,
         }
+        if level != "Normal":
+            self.evidence.append(build_evidence(
+                entry, session=self.session, camera=self.session,
+                scene_stats=scene_stats, zones=zone_context))
+        return entry
+
+    # ---------------------------------------------------------- zone helpers
+    def finalize_zones(self, fps: float) -> list[dict]:
+        """Close open zone presences at end of video and return all events."""
+        self.zone_events.extend(
+            self.zone_tracker.finalize(self.n_frames, fps))
+        return self.zone_events
+
+    @staticmethod
+    def _appearance_hist(bgr: np.ndarray, bbox) -> tuple | None:
+        x, y, w, h = (int(v) for v in bbox)
+        x, y = max(0, x), max(0, y)
+        crop = bgr[y:y + max(1, h), x:x + max(1, w)]
+        if crop.size == 0:
+            return None
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        hist = cv2.calcHist([hsv], [0], None, [8], [0, 180]).flatten()
+        total = float(hist.sum()) or 1.0
+        return tuple(round(float(v) / total, 4) for v in hist)
+
+    @staticmethod
+    def _nearest_distances(tracked: list[TrackedObject]) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for i, a in enumerate(tracked):
+            best = None
+            for j, b in enumerate(tracked):
+                if i == j:
+                    continue
+                d = float(np.hypot(a.centroid[0] - b.centroid[0],
+                                   a.centroid[1] - b.centroid[1]))
+                best = d if best is None else min(best, d)
+            if best is not None:
+                out[a.track_id] = round(best, 1)
+        return out
 
     # ------------------------------------------------------------- helpers
     def summarize_tracks(self, fps: float) -> list[dict]:
@@ -401,6 +492,7 @@ class TrackingPipeline:
                 "class_name": t.class_name,
                 "stats": traj_stats, "first_frame": t.first_frame,
                 "last_frame": t.last_frame, "scene_ready": stats.ready,
+                "end_reason": t.end_reason,
             })
             if self.logger is not None:
                 self.logger.log_track_summary(traj_stats, t.color, t.shape,

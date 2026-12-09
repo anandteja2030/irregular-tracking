@@ -100,6 +100,52 @@ def draw_zones(frame_bgr: np.ndarray, zones: list) -> np.ndarray:
     return cv2.addWeighted(overlay, 0.18, out, 0.82, 0)
 
 
+def draw_zone_models(frame_bgr: np.ndarray, zones: list) -> np.ndarray:
+    """Overlay typed zone models (rect or polygon) from the database.
+
+    Colours follow the zone type: restricted/sensitive red, staff-only amber,
+    entry/exit blue, public/monitoring green. Geometry is relative, so the
+    same zone draws correctly at every resolution.
+    """
+    if not zones:
+        return frame_bgr
+    colours = {
+        "restricted": (60, 60, 245), "sensitive": (60, 60, 245),
+        "staff_only": (40, 160, 255), "entry": (230, 160, 60),
+        "exit": (230, 160, 60), "public": (80, 200, 90),
+        "monitoring": (200, 200, 90), "custom": (200, 120, 220),
+    }
+    out = frame_bgr.copy()
+    h, w = out.shape[:2]
+    overlay = out.copy()
+    for zone in zones:
+        if not getattr(zone, "enabled", True):
+            continue
+        colour = colours.get(getattr(zone, "zone_type", "monitoring"),
+                             (200, 200, 200))
+        polygon = getattr(zone, "polygon", ())
+        rect = getattr(zone, "rect", None)
+        if polygon:
+            pts = np.array([[int(x * w), int(y * h)] for x, y in polygon],
+                           np.int32)
+            cv2.fillPoly(overlay, [pts], colour)
+            cv2.polylines(out, [pts], True, colour, 2)
+            label_at = tuple(pts[0])
+        elif rect:
+            x1, y1, x2, y2 = rect
+            p1 = (int(min(x1, x2) * w), int(min(y1, y2) * h))
+            p2 = (int(max(x1, x2) * w), int(max(y1, y2) * h))
+            cv2.rectangle(overlay, p1, p2, colour, -1)
+            cv2.rectangle(out, p1, p2, colour, 2)
+            label_at = p1
+        else:
+            continue
+        label = f"{getattr(zone, 'name', 'zone')} [{getattr(zone, 'zone_type', '')}]"
+        cv2.putText(out, label[:40], (label_at[0] + 4, max(14, label_at[1] + 16)),
+                    FONT, 0.42, colour, 1, cv2.LINE_AA)
+    return cv2.addWeighted(overlay, 0.15, out, 0.85, 0)
+
+
 def draw_calibration_badge(frame_bgr: np.ndarray, ready: bool, n_samples: int) -> np.ndarray:
     chip = "CALIBRATED" if ready else f"CALIBRATING... n={n_samples}"
     color = LEVEL_COLORS["Normal"] if ready else LEVEL_COLORS["Suspicious"]

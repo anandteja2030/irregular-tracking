@@ -49,6 +49,9 @@ class ObjectDetection:
     # None for colour-blob candidates.
     class_name: str | None = None
     confidence: float = 0.0
+    # Mean HSV histogram of the box interior (8 bins), used only as an
+    # association tie-breaker. None when the crop is empty.
+    appearance: tuple | None = None
 
     # accessor the visualizer uses: (x1, y1, x2, y2)
     @property

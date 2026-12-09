@@ -39,7 +39,14 @@ CREATE TABLE IF NOT EXISTS track_events (
     scene_score REAL,
     speed_px_s REAL,
     direction_deg REAL,
-    why TEXT
+    why TEXT,
+    camera TEXT,
+    object_class TEXT,
+    zone_id TEXT,
+    zone_name TEXT,
+    severity TEXT,
+    category TEXT,
+    episode_id TEXT
 );
 CREATE TABLE IF NOT EXISTS track_summaries (
     track_id INTEGER NOT NULL,
@@ -56,6 +63,7 @@ CREATE TABLE IF NOT EXISTS track_summaries (
     directions TEXT,
     first_frame INTEGER,
     last_frame INTEGER,
+    end_reason TEXT,
     PRIMARY KEY (session, track_id)
 );
 CREATE TABLE IF NOT EXISTS run_stats (
@@ -105,12 +113,64 @@ CREATE INDEX IF NOT EXISTS idx_track_points_frame
     ON track_points(session, frame_idx);
 CREATE INDEX IF NOT EXISTS idx_calibration_captured
     ON calibration_snapshots(captured_ts);
+CREATE TABLE IF NOT EXISTS zones (
+    id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    updated_ts TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS zone_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session TEXT NOT NULL,
+    zone_id TEXT,
+    zone_name TEXT,
+    event_type TEXT NOT NULL,
+    track_id INTEGER NOT NULL,
+    frame_idx INTEGER NOT NULL,
+    ts_s REAL,
+    dwell_s REAL,
+    severity TEXT,
+    payload TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_zone_events_session
+    ON zone_events(session, frame_idx);
+CREATE TABLE IF NOT EXISTS anomaly_evidence (
+    session TEXT NOT NULL,
+    frame_idx INTEGER NOT NULL,
+    track_id INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    created_ts TEXT NOT NULL,
+    PRIMARY KEY (session, frame_idx, track_id)
+);
+CREATE TABLE IF NOT EXISTS anomaly_reviews (
+    session TEXT NOT NULL,
+    frame_idx INTEGER NOT NULL,
+    track_id INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    note TEXT,
+    reviewer TEXT,
+    updated_ts TEXT NOT NULL,
+    PRIMARY KEY (session, frame_idx, track_id)
+);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts_utc TEXT NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    status INTEGER,
+    client TEXT,
+    actor TEXT
+);
+CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_ts TEXT NOT NULL
+);
 """
 
 # Schema version for the persistence layer. Fresh databases are created at
 # this version; older databases are upgraded in place by the idempotent
 # `CREATE TABLE/INDEX IF NOT EXISTS` statements above plus `_migrate_schema`.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # CALIBRATION_SNAPSHOT_VERSION and SUPPORTED_CALIBRATION_SNAPSHOT_VERSIONS
 # are re-exported from snapshot_validation so existing imports keep working.
@@ -179,6 +239,18 @@ class ResultLogger:
         if "class_name" not in columns:
             self._conn.execute(
                 "ALTER TABLE track_summaries ADD COLUMN class_name TEXT")
+        if "end_reason" not in columns:
+            self._conn.execute(
+                "ALTER TABLE track_summaries ADD COLUMN end_reason TEXT")
+        event_columns = [row[1] for row in self._conn.execute(
+            "PRAGMA table_info(track_events)").fetchall()]
+        for name, sql_type in (("camera", "TEXT"), ("object_class", "TEXT"),
+                               ("zone_id", "TEXT"), ("zone_name", "TEXT"),
+                               ("severity", "TEXT"), ("category", "TEXT"),
+                               ("episode_id", "TEXT")):
+            if name not in event_columns:
+                self._conn.execute(
+                    f"ALTER TABLE track_events ADD COLUMN {name} {sql_type}")
         current = self._conn.execute("PRAGMA user_version").fetchone()[0]
         if current < SCHEMA_VERSION:
             # Tables and indexes are already created by EVENT_SCHEMA above;
@@ -237,8 +309,9 @@ class ResultLogger:
             cur.execute(
                 "INSERT INTO track_events(ts_utc, session, frame_idx, track_id,"
                 " level, fused_score, rule_score, ml_score, scene_score,"
-                " speed_px_s, direction_deg, why)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                " speed_px_s, direction_deg, why, camera, object_class,"
+                " zone_id, zone_name, severity, category, episode_id)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     self.session, frame_idx,
@@ -246,7 +319,10 @@ class ResultLogger:
                     entry.get("fused_score", 0.0), entry.get("rule_score", 0.0),
                     entry.get("ml_score", 0.0), entry.get("scene_score", 0.0),
                     entry.get("speed_px_s", 0.0), entry.get("direction_deg"),
-                    entry.get("why", ""),
+                    entry.get("why", ""), entry.get("camera"),
+                    entry.get("class_name"), entry.get("zone_id"),
+                    entry.get("zone_name"), entry.get("severity"),
+                    entry.get("category"), entry.get("episode_id"),
                 ))
         self._commit()
 
@@ -281,6 +357,11 @@ class ResultLogger:
             cal = cur.rowcount
             cur.execute("DELETE FROM run_stats WHERE session = ?", (session,))
             cur.execute("DELETE FROM ground_truth WHERE session = ?", (session,))
+            cur.execute("DELETE FROM zone_events WHERE session = ?", (session,))
+            cur.execute("DELETE FROM anomaly_evidence WHERE session = ?",
+                        (session,))
+            cur.execute("DELETE FROM anomaly_reviews WHERE session = ?",
+                        (session,))
         self._commit()
         return {"events": ev, "summaries": su, "points": pts,
                 "calibrations": cal}
@@ -449,21 +530,155 @@ class ResultLogger:
     # --------------------------------------------------------- summaries
     def log_track_summary(self, stats, color: str | None, shape: str,
                           first_frame: int, last_frame: int,
-                          class_name: str | None = None) -> None:
+                          class_name: str | None = None,
+                          end_reason: str | None = None) -> None:
         with closing(self._conn.cursor()) as cur:
             cur.execute(
                 "INSERT OR REPLACE INTO track_summaries"
                 " (track_id, session, color, shape, class_name, n_points,"
                 "  n_seconds, mean_speed_px_s, max_speed_px_s, path_length_px,"
-                "  straightness, directions, first_frame, last_frame)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "  straightness, directions, first_frame, last_frame,"
+                "  end_reason)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (stats.track_id, self.session, color, shape, class_name,
                  stats.n_points,
                  round(stats.n_seconds, 3), round(stats.mean_speed_px_s, 2),
                  round(stats.max_speed_px_s, 2), round(stats.path_length_px, 2),
                  round(stats.straightness, 4), ",".join(stats.direction_hist),
-                 first_frame, last_frame))
+                 first_frame, last_frame, end_reason))
         self._commit()
+
+    def track_end_reason(self, session: str, track_id: int) -> str | None:
+        with closing(self._conn.cursor()) as cur:
+            row = cur.execute(
+                "SELECT end_reason FROM track_summaries"
+                " WHERE session = ? AND track_id = ?",
+                (session, int(track_id))).fetchone()
+        return row[0] if row else None
+
+    # ------------------------------------------------- zones and evidence
+    def log_zone_events(self, session: str, events: list[dict]) -> int:
+        """Persist zone lifecycle events for one session (idempotent per run)."""
+        if not events:
+            return 0
+        rows = [
+            (session, e.get("zone_id"), e.get("zone_name"), e.get("type"),
+             int(e.get("track_id", 0)), int(e.get("frame_idx", 0)),
+             e.get("ts_s"), e.get("dwell_s"), e.get("severity"),
+             json.dumps(e, sort_keys=True, default=str))
+            for e in events
+        ]
+        self._conn.executemany(
+            "INSERT INTO zone_events(session, zone_id, zone_name, event_type,"
+            " track_id, frame_idx, ts_s, dwell_s, severity, payload)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)", rows)
+        self._commit()
+        return len(rows)
+
+    def zone_events(self, session: str, limit: int = 500) -> list[dict]:
+        with closing(self._conn.cursor()) as cur:
+            rows = cur.execute(
+                "SELECT payload FROM zone_events WHERE session = ?"
+                " ORDER BY frame_idx, id LIMIT ?", (session, limit)).fetchall()
+        out = []
+        for (payload,) in rows:
+            try:
+                out.append(json.loads(payload))
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return out
+
+    def log_evidence(self, session: str, rows: list[dict]) -> int:
+        """Upsert structured evidence keyed by (session, frame, track)."""
+        if not rows:
+            return 0
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        payloads = []
+        for r in rows:
+            track_id = r.get("track_id")
+            if track_id is None:
+                track_id = (r.get("object") or {}).get("track_id")
+            if track_id is None:
+                continue
+            payloads.append(
+                (session, int(r["frame"]), int(track_id),
+                 json.dumps(r, sort_keys=True, default=str), now))
+        self._conn.executemany(
+            "INSERT OR REPLACE INTO anomaly_evidence"
+            " (session, frame_idx, track_id, payload, created_ts)"
+            " VALUES (?,?,?,?,?)", payloads)
+        self._commit()
+        return len(payloads)
+
+    def evidence_for(self, session: str, frame: int,
+                     track_id: int) -> dict | None:
+        with closing(self._conn.cursor()) as cur:
+            row = cur.execute(
+                "SELECT payload FROM anomaly_evidence"
+                " WHERE session = ? AND frame_idx = ? AND track_id = ?",
+                (session, int(frame), int(track_id))).fetchone()
+        if row is None:
+            return None
+        try:
+            return json.loads(row[0])
+        except (TypeError, json.JSONDecodeError):
+            return None
+
+    def upsert_review(self, session: str, frame: int, track_id: int,
+                      status: str, note: str | None = None,
+                      reviewer: str | None = None) -> dict:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        self._conn.execute(
+            "INSERT INTO anomaly_reviews"
+            " (session, frame_idx, track_id, status, note, reviewer, updated_ts)"
+            " VALUES (?,?,?,?,?,?,?)"
+            " ON CONFLICT(session, frame_idx, track_id) DO UPDATE SET"
+            " status = excluded.status, note = excluded.note,"
+            " reviewer = excluded.reviewer, updated_ts = excluded.updated_ts",
+            (session, int(frame), int(track_id), status, note, reviewer, now))
+        self._commit()
+        return {"status": status, "note": note, "reviewer": reviewer,
+                "updated_ts": now}
+
+    def review_for(self, session: str, frame: int,
+                   track_id: int) -> dict | None:
+        with closing(self._conn.cursor()) as cur:
+            row = cur.execute(
+                "SELECT status, note, reviewer, updated_ts FROM anomaly_reviews"
+                " WHERE session = ? AND frame_idx = ? AND track_id = ?",
+                (session, int(frame), int(track_id))).fetchone()
+        if row is None:
+            return None
+        return {"status": row[0], "note": row[1], "reviewer": row[2],
+                "updated_ts": row[3]}
+
+    def event_row(self, session: str, event_id: int) -> dict | None:
+        with closing(self._conn.cursor()) as cur:
+            row = cur.execute(
+                "SELECT * FROM track_events WHERE session = ? AND id = ?",
+                (session, int(event_id))).fetchone()
+            if row is None:
+                return None
+            cols = [d[0] for d in cur.description]
+        return dict(zip(cols, row))
+
+    def log_audit(self, method: str, path: str, status: int | None,
+                  client: str | None, actor: str | None) -> None:
+        self._conn.execute(
+            "INSERT INTO audit_log(ts_utc, method, path, status, client, actor)"
+            " VALUES (?,?,?,?,?,?)",
+            (datetime.now(timezone.utc).isoformat(timespec="seconds"),
+             method, path, status, client, actor))
+        self._commit()
+
+    def audit_rows(self, limit: int = 200) -> list[dict]:
+        with closing(self._conn.cursor()) as cur:
+            rows = cur.execute(
+                "SELECT ts_utc, method, path, status, client, actor"
+                " FROM audit_log ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [{"ts_utc": r[0], "method": r[1], "path": r[2],
+                 "status": r[3], "client": r[4], "actor": r[5]}
+                for r in rows]
 
     # ------------------------------------------------------------ queries
     def counts_by_level(self) -> dict[str, int]:

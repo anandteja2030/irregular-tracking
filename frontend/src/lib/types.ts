@@ -414,6 +414,66 @@ export interface AnomalyTrackContext {
   last_frame: number | null;
 }
 
+export type ReviewStatus = "confirm" | "false_positive" | "needs_review";
+
+export interface AnomalyReview {
+  status: ReviewStatus;
+  note: string | null;
+  reviewer: string | null;
+  updated_ts: string;
+}
+
+export interface EvidenceMeasurement {
+  type: string;
+  measured: number | null;
+  expected: number | null;
+  unit: string;
+  source: string;
+  frame: number;
+  ts_utc: string | null;
+  confidence: number | null;
+  zone_id?: string | null;
+}
+
+export interface StructuredEvidence {
+  session: string;
+  camera: string | null;
+  frame: number;
+  ts_utc: string;
+  object: {
+    track_id: number;
+    class_name: string | null;
+    color: string | null;
+    shape: string | null;
+    confidence: number | null;
+  };
+  observed: {
+    level: string;
+    speed_px_s: number | null;
+    direction_deg: number | null;
+    zone: string | null;
+    zone_dwell_s: number | null;
+  };
+  expected: {
+    scene_ready: boolean;
+    speed_p90_px_s: number | null;
+    zone_threshold_s: number | null;
+  };
+  reason: string;
+  measurements: EvidenceMeasurement[];
+  severity: "informational" | "low" | "medium" | "high" | "critical";
+  severity_score: number;
+  level: string;
+  recommended_action: string;
+  confidence: {
+    fused_score: number | null;
+    rule_score: number | null;
+    ml_score: number | null;
+    scene_score: number | null;
+    detector_confidence: number | null;
+  };
+}
+
 export interface AnomalyDetail extends AnomalyItem {
   track: AnomalyTrackContext | null;
   frame_info: {
@@ -423,6 +483,76 @@ export interface AnomalyDetail extends AnomalyItem {
     frame_url: string | null;
   };
   notes: string[];
+  structured_evidence?: StructuredEvidence | null;
+  review?: AnomalyReview | null;
+  zone_events?: ZoneEvent[];
+}
+
+/* ------------------------------------------------------------------ zones */
+
+export type ZoneType =
+  | "public"
+  | "restricted"
+  | "staff_only"
+  | "sensitive"
+  | "entry"
+  | "exit"
+  | "monitoring"
+  | "custom";
+
+export type ZoneAccessRule = "none" | "class" | "role";
+
+export type ZoneSeverity =
+  | "informational"
+  | "low"
+  | "medium"
+  | "high"
+  | "critical";
+
+export interface Zone {
+  id: string;
+  name: string;
+  camera: string;
+  type: ZoneType;
+  restricted: boolean;
+  allowed_classes: string[];
+  allowed_roles: string[];
+  access_rule: ZoneAccessRule;
+  dwell_seconds: number;
+  severity: ZoneSeverity;
+  cooldown_seconds: number;
+  entry_rules: Record<string, unknown>;
+  exit_rules: Record<string, unknown>;
+  enabled: boolean;
+  description: string;
+  rect: [number, number, number, number] | null;
+  polygon: [number, number][];
+  created_ts: string | null;
+  updated_ts: string | null;
+}
+
+export interface ZoneList {
+  count: number;
+  zones: Zone[];
+  active_profile: string | null;
+}
+
+export interface ZoneEvent {
+  type: string;
+  zone_id: string;
+  zone_name: string;
+  zone_type: ZoneType;
+  restricted: boolean;
+  severity: ZoneSeverity;
+  track_id: number;
+  frame_idx: number;
+  ts_s: number;
+  dwell_s: number;
+  threshold_s: number;
+  entries: number;
+  class_name: string | null;
+  class_allowed: boolean | null;
+  reason?: string;
 }
 
 export interface StatSummary {

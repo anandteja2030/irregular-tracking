@@ -26,6 +26,13 @@ from src.tracking.kalman import KalmanBox
 from src.video.detection import ObjectDetection
 
 
+def _hist_distance(a: tuple, b: tuple) -> float:
+    """L1 distance between two normalised histograms, in 0..1."""
+    if len(a) != len(b) or not a:
+        return 1.0
+    return min(1.0, sum(abs(float(x) - float(y)) for x, y in zip(a, b)) / 2.0)
+
+
 @dataclass
 class Track:
     """Stateful object hypothesis with identity, motion and trajectory history."""
@@ -36,6 +43,8 @@ class Track:
     class_name: str | None = None      # detected object class ("car", "truck", ...)
     confidence: float = 0.0            # decayed peak detector confidence
     class_votes: dict = field(default_factory=dict)
+    appearance: tuple | None = None    # mean HSV histogram of the box interior
+    end_reason: str | None = None      # left_view / occluded / detector_miss
     hits: int = 0                      # consecutive matched frames (debounce)
     misses: int = 0                    # consecutive unmatched (coasting) frames
     positions: deque = field(default_factory=lambda: deque(maxlen=400))  # (frame_idx, cx, cy)
@@ -78,6 +87,7 @@ class TrackedObject:
     confirmed: bool
     misses: int
     confidence: float = 0.0
+    appearance: tuple | None = None
 
 
 class TrackManager:
@@ -93,6 +103,7 @@ class TrackManager:
         self._next_id = 0
         self.tracks: list[Track] = []
         self.dead_tracks: list[Track] = []     # archived for post-run analysis
+        self.frame_size: tuple[int, int] = (0, 0)
 
     # ------------------------------------------------------------- helpers
     def _new_track(self, det: ObjectDetection, frame_idx: int) -> Track:
@@ -103,6 +114,7 @@ class TrackManager:
         t = Track(id=self._next_id, kf=kf, color=det.color, shape=det.shape,
                   class_name=det.class_name,
                   confidence=float(det.confidence),
+                  appearance=getattr(det, "appearance", None),
                   hits=1, misses=0, first_frame=frame_idx, last_frame=frame_idx)
         if det.class_name:
             t.class_votes[det.class_name] = 1
@@ -134,7 +146,13 @@ class TrackManager:
                 dx, dy = d.centroid
                 iou = self._iou(px, pw, py, ph, dx, d.bbox[2], dy, d.bbox[3])
                 dist = float(np.hypot(px - dx, py - dy))
-                C[i, j] = dist - 20.0 * iou     # reward overlap, punish distance
+                cost = dist - 20.0 * iou     # reward overlap, punish distance
+                # Appearance is a tie-breaker, never the primary gate: it can
+                # only separate candidates whose positions are already close.
+                appearance = getattr(d, "appearance", None)
+                if t.appearance is not None and appearance is not None:
+                    cost += 25.0 * _hist_distance(t.appearance, appearance)
+                C[i, j] = cost
         return C
 
     # -------------------------------------------------------------- facade
@@ -170,6 +188,8 @@ class TrackManager:
                     # well-seen object look uncertain.
                     t.confidence = round(max(t.confidence * 0.85, float(d.confidence)), 3)
                 t.shape = d.shape
+                if getattr(d, "appearance", None) is not None:
+                    t.appearance = d.appearance
                 t.hits += 1
                 t.misses = 0
                 t.last_frame = frame_idx
@@ -206,6 +226,7 @@ class TrackManager:
         alive: list[Track] = []
         for t in self.tracks:
             if t.misses > self.cfg.max_age:
+                t.end_reason = self._end_reason(t)
                 self.dead_tracks.append(t)
             else:
                 alive.append(t)
@@ -229,7 +250,24 @@ class TrackManager:
             confirmed=t.hits >= self.min_hits,
             misses=t.misses,
             confidence=t.confidence,
+            appearance=t.appearance,
         )
+
+    def _end_reason(self, track: Track) -> str:
+        """Why a track ended, from measured state only.
+
+        A last centroid on the frame border is `left_view`; a short run of
+        missed detections is `detector_miss`; a longer mid-frame gap is
+        `occluded`.
+        """
+        width, height = self.frame_size
+        if width > 0 and height > 0:
+            x, y = track.centroid
+            margin_x, margin_y = width * 0.02, height * 0.02
+            if (x <= margin_x or x >= width - margin_x
+                    or y <= margin_y or y >= height - margin_y):
+                return "left_view"
+        return "detector_miss" if track.misses <= 3 else "occluded"
 
     def is_id_taken(self, tid: int) -> bool:
         return any(t.id == tid for t in self.tracks) or \
