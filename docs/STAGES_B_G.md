@@ -170,7 +170,7 @@ place with idempotent `ALTER TABLE` statements; existing rows are preserved.
 | Live API: create, list, delete a zone | 201 / 200 / 200 |
 | `GET /api/v1/project/profiles/active` | 200 |
 
-The new backend tests are in `tests/test_zones_evidence.py` (31 tests):
+The new backend tests are in `tests/test_zones_evidence.py` (33 tests):
 rectangle and polygon containment, lifecycle and miss absorption, overlapping
 zones, per-zone rules, class and role access, cooldown, movement rules,
 evidence fields, episodes, persistence across connections, camera filtering,

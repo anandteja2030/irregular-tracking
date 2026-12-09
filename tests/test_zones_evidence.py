@@ -425,6 +425,36 @@ def test_entry_and_exit_rules_control_alert_flags():
     assert exit_event["type"] == "zone_exit" and exit_event["alert"] is False
 
 
+def test_different_dwell_thresholds_per_zone():
+    fast = _zone(name="fast", rect=[0.0, 0.0, 0.5, 1.0], dwell_seconds=0.5)
+    slow = _zone(name="slow", rect=[0.0, 0.0, 1.0, 1.0], dwell_seconds=2.0)
+    tracker = ZoneEventTracker([fast, slow])
+    events = tracker.update(1, (10, 50), 0, 10.0, (100, 100))
+    assert not [e for e in events if e["type"] == "zone_dwell"]
+    for frame in range(1, 31):
+        events += tracker.update(1, (10, 50), frame, 10.0, (100, 100))
+        if frame == 10:
+            names = {e["zone_name"] for e in events
+                     if e["type"] == "zone_dwell"}
+            assert names == {"fast"}
+    names = {e["zone_name"] for e in events if e["type"] == "zone_dwell"}
+    assert names == {"fast", "slow"}
+
+
+def test_multiple_zones_transition_between_them():
+    left = _zone(name="left", rect=[0.0, 0.0, 0.4, 1.0])
+    right = _zone(name="right", rect=[0.6, 0.0, 1.0, 1.0])
+    tracker = ZoneEventTracker([left, right])
+    tracker.update(1, (20, 50), 0, 10.0, (100, 100))
+    events = tracker.update(1, (20, 50), 1, 10.0, (100, 100))
+    assert events == []
+    move = tracker.update(1, (80, 50), 2, 10.0, (100, 100))
+    kinds = [(e["type"], e["zone_name"]) for e in move]
+    assert ("zone_exit", "left") in kinds
+    assert ("zone_entry", "right") in kinds
+    assert len(tracker.context(1, 2, 10.0)) == 1
+
+
 def test_rule_cooldown_limits_repeated_dwell_signals():
     engine = RuleEngine()
     ctx = [{"zone_name": "vault", "zone_id": "vault", "zone_type": "restricted",

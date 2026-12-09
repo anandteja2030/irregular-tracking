@@ -24,10 +24,11 @@ All changes are in the working tree of this repository. Dates are UTC.
 
 **Tests**
 
-- `tests/test_zones_evidence.py`: 31 tests, including custom zones, overlapping
+- `tests/test_zones_evidence.py`: 33 tests, including custom zones, overlapping
   zones, cooldown, camera filtering, timestamps, profile examples, overlay,
-  access rules, polygon/rectangle entry, exit, dwell and invalid geometry.
-- Backend: 345 passed. Frontend: 205 passed / 28 files. Typecheck and build pass.
+  access rules, polygon/rectangle entry, exit, per-zone dwell thresholds and
+  invalid geometry.
+- Backend: 347 passed. Frontend: 205 passed / 28 files. Typecheck and build pass.
 
 **Limits**
 
