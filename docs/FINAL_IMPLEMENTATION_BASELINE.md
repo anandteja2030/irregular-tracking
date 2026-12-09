@@ -31,7 +31,7 @@ number comes from a command in this checkout.
 
 | Check | Command | Result |
 | --- | --- | --- |
-| Backend | `.venv/bin/python -m pytest tests -q` | **347 passed**, exit 0 |
+| Backend | `.venv/bin/python -m pytest tests -q` | **348 passed**, exit 0 |
 | Frontend | `cd frontend && npx vitest run` | **205 passed / 28 files**, exit 0 |
 | Frontend types | `npm run typecheck` | exit 0 |
 | Frontend build | `npm run build` | exit 0 |

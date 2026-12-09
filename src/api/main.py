@@ -188,7 +188,7 @@ def create_app() -> FastAPI:
     # Client-side routes the console owns; any other unknown path stays a JSON
     # 404 so an unknown API endpoint never returns index.html.
     console_routes = {"", "video-studio", "tracks", "anomalies", "scene",
-                      "evaluation", "settings"}
+                      "zones", "evaluation", "settings"}
 
     def _console_file(path: str) -> Path | None:
         """A built file inside frontend/dist, or None (also blocks traversal)."""
@@ -208,6 +208,25 @@ def create_app() -> FastAPI:
         return {"name": "NEURAL COMMAND API", "version": API_VERSION,
                 "docs": "/docs", "openapi": "/openapi.json",
                 "health": "/health"}
+
+    @app.middleware("http")
+    async def console_deep_link(request: Request, call_next):
+        """Serve the console shell for a browser deep link.
+
+        Some legacy API aliases share a name with a console page (`/zones`,
+        `/anomalies`). A browser navigation accepts text/html, so it gets the
+        SPA shell and the client-side router; an API client that accepts JSON
+        still reaches the legacy endpoint. No API contract changes.
+        """
+        path = request.url.path.strip("/")
+        browser = "text/html" in request.headers.get("accept", "")
+        first = path.split("/", 1)[0]
+        if (request.method == "GET" and browser and console_index.is_file()
+                and not path.startswith(("api/", "assets/"))
+                and first in console_routes):
+            return FileResponse(console_index,
+                                headers={"Cache-Control": "no-store"})
+        return await call_next(request)
 
     if console_index.is_file():
         @app.get("/{full_path:path}", include_in_schema=False)

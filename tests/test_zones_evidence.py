@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -522,6 +523,19 @@ def test_zone_overlay_draws_rectangle_and_polygon():
     out = draw_zone_models(frame, [rect, poly])
     assert out.shape == frame.shape
     assert int(out.sum()) > 0
+
+
+def test_console_deep_link_serves_shell_but_api_returns_json():
+    index = Path("frontend/dist/index.html")
+    if not index.is_file():
+        pytest.skip("console build is absent")
+    client = TestClient(app)
+    shell = client.get("/zones", headers={"Accept": "text/html"})
+    assert shell.status_code == 200
+    assert "text/html" in shell.headers["content-type"]
+    api = client.get("/zones")
+    assert api.status_code == 200
+    assert "zones" in api.json()
 
 
 def test_rtsp_validation_and_redaction():
