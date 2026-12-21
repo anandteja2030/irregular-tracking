@@ -26,6 +26,7 @@ import cv2
 import numpy as np
 
 from src.api.session_store import store as artifact_store
+from src.api.settings import settings as api_settings
 from src.core.analysis_service import (
     MAX_PREVIEW_FRAMES,
     PREVIEW_STRIDE,
@@ -35,9 +36,11 @@ from src.core.analysis_service import (
     preview_thumb,
     save_session_to_db,
 )
+from src.observability.performance import performance
 from src.pipeline import TrackingPipeline
 
-MAX_LIVE_SESSIONS = 4
+# Stage 13: hard caps keep every camera from starting unbounded work.
+MAX_LIVE_SESSIONS = int(api_settings.max_live_sessions)
 MAX_LIVE_FRAMES = 18_000          # ~25 min at the default 12 fps
 MAX_IDLE_S = 180.0                # an abandoned stream frees its slot
 MAX_FRAME_BYTES = 4 * 1024 * 1024
@@ -119,6 +122,12 @@ def _track_payload(entry: dict) -> dict:
         "class_name": entry.get("class_name"),
         "confidence": entry.get("confidence"),
         "level": entry["level"],
+        # Stage 7: a camera whose calibration is insufficient caps the level;
+        # the payload says so instead of presenting a weaker conclusion as if
+        # it were the full result.
+        "calibration_limited": bool(entry.get("calibration_limited", False)),
+        "calibration_status": entry.get("calibration_status"),
+        "calibration_version": entry.get("calibration_version"),
         "scores": {
             "fused": round(float(entry["fused_score"]), 3),
             "rule": round(float(entry["rule_score"]), 3),
@@ -148,7 +157,9 @@ def _track_payload(entry: dict) -> dict:
 class LiveSession:
     """One in-progress webcam capture with its own pipeline and buffers."""
 
-    def __init__(self, live_id: str, session_id: str):
+    def __init__(self, live_id: str, session_id: str,
+                 scene_profile_id: str | None = None,
+                 scene_gate: dict | None = None):
         self.live_id = live_id
         self.session_id = session_id
         self.created_ts = _now_iso()
@@ -169,7 +180,14 @@ class LiveSession:
                                          use_object_detector=True,
                                          report_candidates=True,
                                          tracking_min_hits=2,
-                                         render_every=PREVIEW_STRIDE)
+                                         render_every=PREVIEW_STRIDE,
+                                         conclusion_gate=scene_gate,
+                                         inference_stride=int(
+                                             api_settings.inference_stride_live))
+        # Stage 7 binding: a live capture can run under one camera profile, so
+        # a camera that is not calibrated cannot produce strong conclusions.
+        self.scene_profile_id = scene_profile_id
+        self.scene_gate = scene_gate
         self.rows: list[dict] = []
         self.previews: list[PreviewFrame] = []
         self.frame_idx = 0
@@ -178,9 +196,23 @@ class LiveSession:
         self.fps = DEFAULT_FPS
         self.levels = {"Normal": 0, "Suspicious": 0, "Irregular": 0}
         self._last_frame_mono: float | None = None
+        # Stage 8.2 transport accounting. Nothing is silently discarded: a
+        # sequence gap is counted as dropped, and a late frame is processed
+        # and counted as out of order rather than thrown away.
+        self.received_frames = 0
+        self.dropped_frames = 0
+        self.out_of_order = 0
+        self.expected_seq = 0
+        self.latencies: list[float] = []
+        self.max_latency_ms: float | None = None
+        self.seq_gaps: list[dict] = []
+        self.processing_total_ms = 0.0
+        self.input_latency_total_ms = 0.0
+        self.input_latency_count = 0
 
     # ------------------------------------------------------------- ingest
-    def ingest(self, data: bytes) -> dict:
+    def ingest(self, data: bytes, *, frame_seq: int | None = None,
+               captured_ts_ms: float | None = None) -> dict:
         bgr = decode_frame(data)
         with self.lock:
             if self.state != LIVE:
@@ -192,6 +224,38 @@ class LiveSession:
                     "stop and analyse this one, then start a new capture.")
 
             now = time.monotonic()
+            self.received_frames += 1
+            # Frame sequencing: a gap means the browser or the network lost
+            # frames. It is reported, never hidden.
+            if frame_seq is None:
+                seq = self.expected_seq
+            else:
+                seq = int(frame_seq)
+                if seq > self.expected_seq:
+                    self.dropped_frames += seq - self.expected_seq
+                    self.seq_gaps.append({"expected": self.expected_seq,
+                                          "received": seq,
+                                          "missing": seq - self.expected_seq})
+                    self.seq_gaps = self.seq_gaps[-20:]
+                elif seq < self.expected_seq:
+                    self.out_of_order += 1
+                self.expected_seq = max(self.expected_seq, seq + 1)
+            latency_ms = None
+            if captured_ts_ms is not None:
+                try:
+                    # Client capture time is epoch milliseconds, so compare it
+                    # with the wall clock, never with the monotonic clock.
+                    measured = time.time() * 1000.0 - float(captured_ts_ms)
+                except (TypeError, ValueError):
+                    measured = None
+                # Reject impossible clocks (skew between client and server) so
+                # no invented latency is ever reported.
+                if measured is not None and -1000.0 <= measured <= 120_000.0:
+                    latency_ms = max(0.0, measured)
+                    self.latencies.append(latency_ms)
+                    self.latencies = self.latencies[-240:]
+                    self.max_latency_ms = max(self.max_latency_ms or 0.0,
+                                              latency_ms)
             if self._last_frame_mono is not None and self.frame_idx > 0:
                 delta = now - self._last_frame_mono
                 if delta > 0:
@@ -204,7 +268,16 @@ class LiveSession:
 
             height, width = bgr.shape[:2]
             self.width, self.height = width, height
-            result = self.pipeline.process_frame(bgr, self.frame_idx, self.fps)
+            # The monotonic arrival time is the real interval between captured
+            # frames, so movement speed does not assume a fixed frame step.
+            processing_started = time.monotonic()
+            result = self.pipeline.process_frame(
+                bgr, self.frame_idx, self.fps,
+                ts_s=now - self.created_mono)
+            processing_ms = (time.monotonic() - processing_started) * 1000.0
+            self.processing_total_ms += processing_ms
+            self.input_latency_total_ms += float(latency_ms or 0.0)
+            self.input_latency_count += 1
 
             for entry in result.entries:
                 self.rows.append(observation_row(entry, self.fps))
@@ -245,10 +318,36 @@ class LiveSession:
                     "levels": dict(self.levels),
                 },
                 "elapsed_s": round(now - self.created_mono, 2),
+                "transport": self._transport_payload(seq, latency_ms,
+                                                    processing_ms),
             }
             self.frame_idx += 1
             self.last_seen = time.monotonic()
             return payload
+
+    def _transport_payload(self, seq: int, latency_ms: float | None,
+                           processing_ms: float) -> dict:
+        """Measured delivery state for this frame; missing values stay null."""
+        frame_interval_ms = 1000.0 / max(self.fps, 1e-6)
+        backlog = (max(0, round(latency_ms / frame_interval_ms))
+                   if latency_ms is not None else None)
+        average = (round(sum(self.latencies) / len(self.latencies), 1)
+                   if self.latencies else None)
+        return {
+            "frame_seq": seq,
+            "expected_seq": self.expected_seq,
+            "next_frame_seq": self.expected_seq,
+            "received": self.received_frames,
+            "dropped": self.dropped_frames,
+            "out_of_order": self.out_of_order,
+            "latency_ms": round(latency_ms, 1) if latency_ms is not None else None,
+            "avg_latency_ms": average,
+            "max_latency_ms": (round(self.max_latency_ms, 1)
+                               if self.max_latency_ms is not None else None),
+            "processing_ms": round(processing_ms, 1),
+            "backlog_frames": backlog,
+            "gaps": list(self.seq_gaps[-5:]),
+        }
 
     # -------------------------------------------------------------- stop
     def stop(self) -> dict:
@@ -263,6 +362,8 @@ class LiveSession:
             wall_s = round(time.monotonic() - self.created_mono, 2)
             summaries = self.pipeline.summarize_tracks(self.fps)
             zone_events = self.pipeline.finalize_zones(self.fps)
+            movements = self.pipeline.movement_profiles()
+            coverage = self.pipeline.coverage_payload(self.frame_idx)
             scene = self.pipeline.calibrator.stats()
             self.ended_ts = _now_iso()
             result = build_result_from_observations(
@@ -283,7 +384,11 @@ class LiveSession:
                 summaries=summaries,
                 scene=scene,
                 zone_events=zone_events,
-                evidence=list(self.pipeline.evidence))
+                evidence=list(self.pipeline.evidence),
+                alerts=self.pipeline.finalize_alerts(),
+                movements=movements, coverage=coverage,
+                scene_profile_id=self.scene_profile_id,
+                scene_gate=self.scene_gate)
             try:
                 save_session_to_db(result)
             except Exception as exc:                    # noqa: BLE001
@@ -292,6 +397,27 @@ class LiveSession:
                     f"The live capture could not be stored: {exc}") from exc
 
             self.state = STOPPED
+            # Stage 13: record what this capture actually cost.
+            frames = int(self.frame_idx)
+            performance.record_run(
+                kind="live", session_id=self.session_id, outcome="completed",
+                frames=frames, processing_s=round(wall_s, 3),
+                processing_fps=(round(frames / wall_s, 2) if wall_s > 0 else None),
+                avg_processing_ms=round(
+                    self.processing_total_ms / frames, 2) if frames else None,
+                avg_input_latency_ms=(
+                    round(self.input_latency_total_ms
+                          / self.input_latency_count, 1)
+                    if self.input_latency_count else None),
+                e2e_latency_s=(round(sum(self.latencies) / len(self.latencies)
+                                     / 1000.0, 3)
+                               if self.latencies else None),
+                active_tracks_peak=int(getattr(self.pipeline,
+                                               "peak_active_tracks", 0)),
+                inference_frames=int(getattr(self.pipeline,
+                                             "inference_frames", 0)),
+                dropped_frames=int(self.dropped_frames),
+                cpu_percent=None, rss_peak_mb=None)
             # Rich artifacts are best effort; the SQLite rows are the record.
             try:
                 artifact_store.record(result)
@@ -311,6 +437,14 @@ class LiveSession:
                 "previews": len(self.previews),
                 "started_ts": result.started_ts,
                 "ended_ts": result.ended_ts,
+                "scene_profile_id": self.scene_profile_id,
+                "frames_received": self.received_frames,
+                "dropped_frames": self.dropped_frames,
+                "out_of_order_frames": self.out_of_order,
+                "avg_latency_ms": (round(sum(self.latencies) / len(self.latencies), 1)
+                                   if self.latencies else None),
+                "max_latency_ms": (round(self.max_latency_ms, 1)
+                                   if self.max_latency_ms is not None else None),
             }
 
     def snapshot(self) -> dict:
@@ -328,8 +462,23 @@ class LiveSession:
                 "tracks_seen": len(self.pipeline.tracker.all_time_tracks()),
                 "levels": dict(self.levels),
                 "elapsed_s": round(time.monotonic() - self.created_mono, 2),
+                "next_frame_seq": self.expected_seq,
+                "scene_profile_id": self.scene_profile_id,
+                "transport": {
+                    "received": self.received_frames,
+                    "dropped": self.dropped_frames,
+                    "out_of_order": self.out_of_order,
+                    "avg_latency_ms": (
+                        round(sum(self.latencies) / len(self.latencies), 1)
+                        if self.latencies else None),
+                    "max_latency_ms": (
+                        round(self.max_latency_ms, 1)
+                        if self.max_latency_ms is not None else None),
+                    "gaps": list(self.seq_gaps[-5:]),
+                },
                 "limits": {"max_frames": MAX_LIVE_FRAMES,
-                           "max_frame_bytes": MAX_FRAME_BYTES},
+                           "max_frame_bytes": MAX_FRAME_BYTES,
+                           "idle_timeout_s": MAX_IDLE_S},
             }
 
 
@@ -344,19 +493,25 @@ class LiveSessionManager:
         self._sessions: dict[str, LiveSession] = {}
 
     # ------------------------------------------------------------ lifecycle
-    def create(self) -> dict:
+    def create(self, scene_profile_id: str | None = None,
+               scene_gate: dict | None = None) -> dict:
         with self._lock:
             self._prune_locked()
             if len(self._sessions) >= self.max_sessions:
                 raise LiveLimitError(
                     f"At most {self.max_sessions} live captures can run at once. "
                     "Stop one in another tab, or wait for an idle capture to expire.")
-            session = LiveSession("live_" + secrets.token_hex(8), _session_id())
+            session = LiveSession("live_" + secrets.token_hex(8), _session_id(),
+                                  scene_profile_id=scene_profile_id,
+                                  scene_gate=scene_gate)
             self._sessions[session.live_id] = session
             return session.snapshot()
 
-    def ingest(self, live_id: str, data: bytes) -> dict:
-        return self._get(live_id).ingest(data)
+    def ingest(self, live_id: str, data: bytes, *,
+               frame_seq: int | None = None,
+               captured_ts_ms: float | None = None) -> dict:
+        return self._get(live_id).ingest(data, frame_seq=frame_seq,
+                                         captured_ts_ms=captured_ts_ms)
 
     def stop(self, live_id: str) -> dict:
         session = self._get(live_id)

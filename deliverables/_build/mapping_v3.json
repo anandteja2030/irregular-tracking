@@ -1,0 +1,15 @@
+[
+  {"slide": 9, "old": "OBJECT DETECTOR", "new": "OBJECT DETECTOR (YOLOv4-tiny)"},
+  {"slide": 9, "old": "STREAMLIT DASHBOARD", "new": "REACT CONSOLE"},
+  {"slide": 10, "old": "Python", "new": "Python 3.12 + FastAPI"},
+  {"slide": 10, "old": "OpenCV", "new": "OpenCV + DNN module"},
+  {"slide": 10, "old": "Streamlit", "new": "React console"},
+  {"slide": 10, "old": "Jupyter Notebook / Colab", "new": "Pytest + Vitest"},
+  {"slide": 13, "old": "EXPECTED OUTPUT & FUTURE SCOPE", "new": "SYSTEM OUTPUT & FUTURE SCOPE"},
+  {"slide": 13, "old": "EXPECTED FINAL OUTPUT — REAL-TIME SCENE-AWARE ANOMALY DETECTION DASHBOARD", "new": "WORKING OUTPUT — REAL-TIME SCENE-AWARE ANOMALY DETECTION CONSOLE"},
+  {"slide": 13, "old": "CONCEPTUAL MOCKUP · illustrative values", "new": "CONSOLE LAYOUT · illustrative values"},
+  {"slide": 13, "old": "REAL-TIME SCENE-AWARE ANOMALY DETECTION DASHBOARD", "new": "REAL-TIME SCENE-AWARE ANOMALY DETECTION CONSOLE"},
+  {"slide": 13, "old": "DASHBOARD OUTPUT", "new": "CONSOLE OUTPUT"},
+  {"slide": 13, "old": "EXPECTED BENEFITS", "new": "BENEFITS"},
+  {"slide": 13, "old": "YOLO-based generic object detection", "new": "YOLOv8 / RT-DETR detectors"}
+]

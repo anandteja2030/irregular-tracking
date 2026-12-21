@@ -190,7 +190,8 @@ def test_points_and_snapshot_are_persisted(db, client):
     counts = save_session_to_db(result)
 
     assert counts == {"events": 8, "summaries": 0, "points": 8,
-                      "calibration": True}
+                      "calibration": True, "movements": 0,
+                      "coverage": False, "scene_profile": None}
     rows = _point_rows(db)
     assert len(rows) == 8
     assert rows[:4] == [(0, 0, 100.0, 50.0), (0, 1, 105.0, 53.0),
@@ -315,7 +316,8 @@ def test_empty_video_is_supported_without_points(db, client):
     counts = save_session_to_db(result)
 
     assert counts == {"events": 0, "summaries": 0, "points": 0,
-                      "calibration": False}
+                      "calibration": False, "movements": 0,
+                      "coverage": False, "scene_profile": None}
     assert client.get("/api/v1/sessions/empty_video/tracks").json()["total"] == 0
     body = client.get("/api/v1/sessions/empty_video/scene").json()
     assert body["source"] == "derived_observations"
@@ -468,7 +470,8 @@ def test_successful_save_replaces_all_session_rows(db):
     counts = save_session_to_db(new)
 
     assert counts == {"events": 12, "summaries": 1, "points": 12,
-                      "calibration": True}
+                      "calibration": True, "movements": 0,
+                      "coverage": False, "scene_profile": None}
     state = _session_state(db, "atomic_target")
     assert len(state["events"]) == 12
     assert state["summaries"][0][1] == "blue"

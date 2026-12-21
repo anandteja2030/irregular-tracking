@@ -29,8 +29,11 @@ describe("application shell", () => {
       "Track Explorer",
       "Anomaly Center",
       "Scene Intelligence",
+      "Camera Management",
+      "Scene Profiles",
       "Evaluation & Reports",
       "System Settings",
+      "Access & Audit",
     ]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }

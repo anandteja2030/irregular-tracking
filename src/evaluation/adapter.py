@@ -75,11 +75,32 @@ def frame_to_prediction_frame(frame: _FrameLike) -> dict:
         track_id = entry.get("track_id")
         if isinstance(track_id, bool) or not isinstance(track_id, int):
             raise ValueError(f"{path}.track_id: expected an integer")
-        objects.append({
+        object_payload = {
             "track_id": track_id,
             "bbox": _bbox(entry, path),
             "level": entry.get("level"),
-        })
+        }
+        # Stage 12 optional fields: only copied when the pipeline actually
+        # reported them, so a metric that needs them can say "unavailable".
+        for source_key, target_key in (
+                ("class_name", "object_class"),
+                ("object_class", "object_class"),
+                ("confidence", "confidence"),
+                ("fused_score", "anomaly_score")):
+            value = entry.get(source_key)
+            if value is None or target_key in object_payload:
+                continue
+            if target_key == "object_class":
+                if isinstance(value, str) and value.strip():
+                    object_payload[target_key] = value.strip()
+            else:
+                try:
+                    number = float(value)
+                except (TypeError, ValueError):
+                    continue
+                if math.isfinite(number):
+                    object_payload[target_key] = number
+        objects.append(object_payload)
     return {"frame_idx": frame_idx, "objects": objects}
 
 

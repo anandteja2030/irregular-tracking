@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+from .advanced import analyze as analyze_advanced
 from .annotations import (
     DEFAULT_IOU_THRESHOLD,
     POSITIVE_LEVELS,
@@ -422,11 +423,14 @@ def _validate_iou_threshold(value: float) -> float:
 
 
 def evaluate(ground_truth: Any, predictions: Any, *,
-             iou_threshold: float = DEFAULT_IOU_THRESHOLD) -> dict:
+             iou_threshold: float = DEFAULT_IOU_THRESHOLD,
+             runtime: dict | None = None) -> dict:
     """Evaluate prediction data against ground truth across all videos.
 
     ``ground_truth`` and ``predictions`` may be raw parsed JSON documents or
-    the normalized values returned by the annotation loaders.
+    the normalized values returned by the annotation loaders. ``runtime`` is
+    an optional measured processing record (frames, wall seconds, fps) that is
+    reported as-is; it is never estimated.
     """
     threshold = _validate_iou_threshold(iou_threshold)
     if (isinstance(ground_truth, (tuple, list))
@@ -461,7 +465,7 @@ def evaluate(ground_truth: Any, predictions: Any, *,
         iou_sums.append(iou_sum)
         coverage_sums.append(coverage_sum)
 
-    return {
+    result = {
         "schema_version": SCHEMA_VERSION,
         "generated_utc": datetime.now(timezone.utc).isoformat(
             timespec="seconds"),
@@ -482,6 +486,14 @@ def evaluate(ground_truth: Any, predictions: Any, *,
         "videos": video_results,
         "overall": _overall(video_results, iou_sums, coverage_sums),
     }
+    extras = analyze_advanced(gt_videos, pred_videos,
+                              iou_threshold=threshold, runtime=runtime)
+    result["overall"]["detection"].update(extras["detection"])
+    result["overall"]["anomaly"].update(extras["anomaly"])
+    result["errors"] = extras["errors"]
+    result["conditions"] = extras["conditions"]
+    result["processing"] = extras["processing"]
+    return result
 
 
 def evaluate_files(ground_truth_path: Any, predictions_path: Any, *,

@@ -8,7 +8,7 @@ import type {
   ReviewStatus,
   StructuredEvidence,
 } from "../lib/types";
-import { api, describeError } from "../lib/api";
+import { api, describeError, mediaUrl } from "../lib/api";
 import { anomalyTypeLabel } from "../lib/anomalies";
 import { formatNumber } from "../lib/format";
 import { classLabel, formatTrackId, formatUtc } from "../lib/tracks";
@@ -74,6 +74,113 @@ export function AnomalyDetailPanel({
         <FrameActions sessionId={sessionId} event={detail.data} />
       )}
     </div>
+  );
+}
+
+/** Camera, video moment, box, path and baseline for one event.
+ *
+ * Every value is a stored measurement. A preview frame is the nearest
+ * retained frame, and the panel says so; a box that was never persisted is
+ * null with a reason instead of a guessed rectangle. */
+function EventContext({ event }: { event: AnomalyDetail }) {
+  const inspection = event.inspection;
+  const baseline = event.baseline;
+  const video = event.video;
+  const box = inspection?.box ?? null;
+  return (
+    <section className="event-context" aria-label="Camera, moment and baseline">
+      <div className="event-context__grid">
+        <div className="event-context__cell">
+          <span className="note__label">Camera and session</span>
+          <p className="mono event-motion__value">
+            {event.camera ?? "camera not recorded"}
+          </p>
+          <p className="mono dim">{video?.session ?? event.session}</p>
+          <p className="mono dim">{video?.source_label ?? "source not recorded"}</p>
+        </div>
+        <div className="event-context__cell">
+          <span className="note__label">Video moment</span>
+          <p className="mono event-motion__value">
+            frame {event.frame}
+            {video?.moment_s !== null && video?.moment_s !== undefined
+              ? ` · ${video.moment_s.toFixed(2)} s`
+              : ""}
+          </p>
+          <p className="mono dim">{formatUtc(event.ts_utc)}</p>
+          <p className="hint">{video?.note}</p>
+        </div>
+        <div className="event-context__cell">
+          <span className="note__label">Bounding box</span>
+          {box ? (
+            <p className="mono event-motion__value">
+              x {box.x} · y {box.y} · w {box.width} · h {box.height}
+            </p>
+          ) : (
+            <p className="hint">{inspection?.box_reason ?? "Box not available."}</p>
+          )}
+          {box && !box.exact_frame && (
+            <p className="hint">
+              Measured at frame {box.frame}, the closest stored observation.
+            </p>
+          )}
+        </div>
+        <div className="event-context__cell">
+          <span className="note__label">Trajectory</span>
+          {inspection?.trajectory.available ? (
+            <p className="mono event-motion__value">
+              {formatNumber(inspection.trajectory.points)} stored points
+            </p>
+          ) : (
+            <p className="hint">No trajectory points were stored for this track.</p>
+          )}
+        </div>
+      </div>
+
+      {inspection?.preview.available && inspection.preview.frame_url ? (
+        <figure className="event-context__preview">
+          <img
+            src={mediaUrl(inspection.preview.frame_url)}
+            alt={`Retained frame ${inspection.preview.frame} from this session`}
+            loading="lazy"
+          />
+          <figcaption className="hint">
+            Frame {inspection.preview.frame}
+            {inspection.preview.distance_frames !== null
+              ? ` · ${inspection.preview.distance_frames} frames from the event`
+              : ""}
+            . {inspection.preview.note}
+          </figcaption>
+        </figure>
+      ) : (
+        <p className="hint">
+          {inspection?.preview.note ??
+            "No preview frame is retained for this session."}
+        </p>
+      )}
+
+      <div className="event-context__cell event-context__cell--wide">
+        <span className="note__label">Normal baseline</span>
+        {baseline?.available ? (
+          <p className="mono event-motion__value">
+            {baseline.ready ? "calibrated" : "calibration not ready"} · p50{" "}
+            {baseline.speed_p50_px_s === null ||
+            baseline.speed_p50_px_s === undefined
+              ? "—"
+              : `${baseline.speed_p50_px_s.toFixed(1)} px/s`}{" "}
+            · p90{" "}
+            {baseline.speed_p90_px_s === null ||
+            baseline.speed_p90_px_s === undefined
+              ? "—"
+              : `${baseline.speed_p90_px_s.toFixed(1)} px/s`}
+            {baseline.dominant_directions?.length
+              ? ` · flow ${baseline.dominant_directions.join(", ")}`
+              : ""}
+          </p>
+        ) : (
+          <p className="hint">{baseline?.reason ?? "No baseline stored."}</p>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -154,6 +261,8 @@ function EventBody({
           </p>
         </div>
       </div>
+
+      <EventContext event={event} />
 
       <section className="event-evidence" aria-labelledby="event-evidence-title">
         <div className="event-section-head">

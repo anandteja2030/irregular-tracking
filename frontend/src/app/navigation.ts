@@ -18,6 +18,8 @@ export interface NavItem {
   shortcut: string;
   blurb: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
+  /** Any one of these permissions shows the item; the API still enforces it. */
+  permissions?: string[];
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -76,10 +78,28 @@ export const NAV_ITEMS: NavItem[] = [
     Icon: SceneIcon,
   },
   {
+    id: "cameras",
+    path: "/cameras",
+    label: "Camera Management",
+    index: "07",
+    shortcut: "C",
+    blurb: "Camera records, scene binding and measured connection state.",
+    Icon: SceneIcon,
+  },
+  {
+    id: "scenes",
+    path: "/scenes",
+    label: "Scene Profiles",
+    index: "08",
+    shortcut: "P",
+    blurb: "Camera-bound scene configuration and per-camera calibration.",
+    Icon: SceneIcon,
+  },
+  {
     id: "evaluation",
     path: "/evaluation",
     label: "Evaluation & Reports",
-    index: "07",
+    index: "09",
     shortcut: "E",
     blurb: "Ground-truth metrics and exportable session reports.",
     Icon: EvaluationIcon,
@@ -88,10 +108,30 @@ export const NAV_ITEMS: NavItem[] = [
     id: "settings",
     path: "/settings",
     label: "System Settings",
-    index: "08",
+    index: "10",
     shortcut: ",",
     blurb: "Engine configuration, thresholds and stored paths.",
     Icon: SettingsIcon,
+  },
+  {
+    id: "status",
+    path: "/status",
+    label: "System Status",
+    index: "12",
+    shortcut: "Y",
+    blurb: "Backend, database, model, jobs, cameras, storage and errors.",
+    Icon: SettingsIcon,
+    permissions: ["system:read"],
+  },
+  {
+    id: "access",
+    path: "/access",
+    label: "Access & Audit",
+    index: "11",
+    shortcut: "U",
+    blurb: "Accounts, roles and the operator audit trail.",
+    Icon: SettingsIcon,
+    permissions: ["users:manage", "audit:read"],
   },
 ];
 

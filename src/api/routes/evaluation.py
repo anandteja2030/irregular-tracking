@@ -15,11 +15,14 @@ from pydantic import BaseModel, Field
 
 from config.config import load_config
 from src.analysis.ground_truth import clear_labels, save_labels
+from src.analysis.logger import ResultLogger
 from src.api import analytics
 from src.api import repository as repo
-from src.api.analytics_schemas import EvaluationResponse
+from src.api.analytics_schemas import (CoverageResponse, EvaluationResponse,
+                                       TrackingEvaluationResponse)
 from src.api.errors import api_error
 from src.api.reports import build_report
+from src.evaluation.tracking_metrics import evaluate_tracking
 
 router = APIRouter(prefix="/sessions", tags=["evaluation"])
 
@@ -29,6 +32,19 @@ class LabelTracksRequest(BaseModel):
 
     track_ids: list[int] = Field(min_length=1, max_length=500)
     label: Literal["Normal", "Anomaly"]
+
+
+class TrackingPoint(BaseModel):
+    track_id: str = Field(min_length=1, max_length=80)
+    frame: int = Field(ge=0)
+    x: float
+    y: float
+
+
+class TrackingGroundTruthRequest(BaseModel):
+    """Operator-supplied ground-truth centroids for one session."""
+
+    points: list[TrackingPoint] = Field(min_length=1, max_length=200000)
 
 _EVENT_HEADER = ["frame", "ts_utc", "track_id", "level", "fused_score",
                  "rule_score", "ml_score", "scene_score", "speed_px_s",
@@ -74,6 +90,71 @@ def delete_labels(session_id: str) -> dict:
     cleared = clear_labels(Path(load_config().paths.db), session_id)
     return {"session": session_id, "cleared": cleared,
             "evaluation": analytics.evaluation_payload(session_id)}
+
+
+@router.get("/{session_id}/tracking-evaluation",
+            response_model=TrackingEvaluationResponse,
+            summary="IDF1, HOTA and identity metrics when trajectories exist",
+            responses={404: {"description": "Unknown session"}})
+def tracking_evaluation(
+        session_id: str,
+        distance_px: float = Query(default=50.0, gt=0.5, le=2000.0,
+                                   description="Centroid match distance in px")
+        ) -> dict:
+    analytics.overview_or_404(analytics.validate_session_id(session_id))
+    log = ResultLogger(load_config().paths.db, session=session_id)
+    try:
+        truth = log.tracking_ground_truth(session_id)
+    finally:
+        log.close()
+    predictions = repo.all_track_points(session_id)
+    result = evaluate_tracking(truth, predictions, distance_px=distance_px)
+    payload = result.as_dict()
+    return {"session": session_id, "reason": payload.pop("reason"), **payload}
+
+
+@router.post("/{session_id}/tracking-ground-truth",
+             summary="Store operator-labelled tracking trajectories",
+             responses={404: {"description": "Unknown session"}})
+def write_tracking_ground_truth(session_id: str,
+                                body: TrackingGroundTruthRequest) -> dict:
+    analytics.overview_or_404(analytics.validate_session_id(session_id))
+    log = ResultLogger(load_config().paths.db, session=session_id)
+    try:
+        saved = log.replace_tracking_ground_truth(
+            session_id, [p.model_dump() for p in body.points])
+        truth = log.tracking_ground_truth(session_id)
+    finally:
+        log.close()
+    predictions = repo.all_track_points(session_id)
+    result = evaluate_tracking(truth, predictions)
+    return {"session": session_id, "saved": saved,
+            "evaluation": {"session": session_id, **result.as_dict()}}
+
+
+@router.delete("/{session_id}/tracking-ground-truth",
+               summary="Remove a session's labelled tracking trajectories")
+def delete_tracking_ground_truth(session_id: str) -> dict:
+    analytics.overview_or_404(analytics.validate_session_id(session_id))
+    log = ResultLogger(load_config().paths.db, session=session_id)
+    try:
+        cleared = log.clear_tracking_ground_truth(session_id)
+    finally:
+        log.close()
+    return {"session": session_id, "cleared": cleared}
+
+
+@router.get("/{session_id}/coverage", response_model=CoverageResponse,
+            summary="Frames processed, skipped, detections and tracking losses",
+            responses={404: {"description": "Unknown session"}})
+def session_coverage(session_id: str) -> dict:
+    analytics.overview_or_404(analytics.validate_session_id(session_id))
+    coverage = repo.detection_coverage(session_id)
+    reason = (None if coverage is not None else
+              "No coverage record is stored for this session. It may have "
+              "been analysed before Stage 6, so frame coverage is unknown.")
+    return {"session": session_id, "available": coverage is not None,
+            "reason": reason, "coverage": coverage}
 
 
 @router.get("/{session_id}/export/csv",

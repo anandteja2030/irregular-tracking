@@ -23,8 +23,9 @@ from config.config import SETTINGS, Settings, load_config
 from src.api.schemas import SettingsModel
 
 # Sections that live on the Settings singleton and are patchable.
-_SECTIONS = ("video", "preprocess", "color", "shape", "tracking", "features",
-             "calibration", "anomaly", "zone", "dashboard")
+_SECTIONS = ("video", "preprocess", "color", "shape", "tracking",
+             "movement", "features", "calibration", "anomaly", "zone",
+             "dashboard")
 
 
 class ConfigValidationError(Exception):

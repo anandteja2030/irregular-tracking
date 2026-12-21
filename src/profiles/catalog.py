@@ -161,7 +161,7 @@ _PROFILES = (
             ZoneTemplate("parking_area", "monitoring",
                          "Campus parking and bicycle stands.",
                          600.0, "low", ("person", "bicycle", "car",
-                                          "motorcycle")),
+                                          "motorbike")),
             ZoneTemplate("staff_room", "staff_only",
                          "Staff-only room.",
                          60.0, "medium", ("person",)),

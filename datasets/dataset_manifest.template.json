@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "dataset_id": "replace-with-a-dataset-id",
+  "name": "Replace with the dataset name",
+  "description": "Real, lawfully obtained CCTV clips with verified annotations. Do not add synthetic or unverified clips.",
+  "license": "State the licence or written permission for every clip.",
+  "consent": "State how consent, anonymisation or lawful basis was established.",
+  "_instructions": "Copy this file to datasets/dataset_manifest.json, add real clips, then run scripts/run_dataset_evaluation.py. Keep test-split clips out of tuning. See datasets/annotation_instructions.md.",
+  "_example_video": {
+    "video_id": "bank_branch_01_day",
+    "path": "clips/bank_branch_01_day.mp4",
+    "annotation_path": "annotations/bank_branch_01_day.json",
+    "category": "banking",
+    "conditions": ["day", "indoor", "sparse"],
+    "split": "test",
+    "source": "Site name and camera id",
+    "license": "Written permission reference",
+    "consent": "Anonymised; no face recognition used",
+    "notes": "Verified by two annotators."
+  },
+  "videos": []
+}

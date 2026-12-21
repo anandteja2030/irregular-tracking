@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, describeError } from "../lib/api";
-import type { Level, LiveFrame, LiveStopResult, LiveTrack } from "../lib/types";
+import type {
+  Level,
+  LiveFrame,
+  LiveStopResult,
+  LiveTrack,
+  LiveTransport,
+} from "../lib/types";
 import {
   DEFAULT_LIVE_FILTERS,
   LIVE_JPEG_QUALITY,
@@ -51,6 +57,8 @@ interface LiveCameraPanelProps {
   onFinished: (sessionId: string) => void;
   /** Reports capture activity so the page can disable other intake. */
   onActiveChange?: (active: boolean) => void;
+  /** Optional camera scene profile: its calibration gate applies to this run. */
+  profileId?: string | null;
 }
 
 /** Webcam capture surface: real frames, real tracking output, real persistence.
@@ -58,7 +66,11 @@ interface LiveCameraPanelProps {
  * Frames are captured at up to `LIVE_TARGET_FPS`, posted one at a time, and the
  * API's per-frame boxes/scores are drawn over the live video. Stopping the
  * capture persists it as a session and hands its id back to the caller. */
-export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelProps) {
+export function LiveCameraPanel({
+  onFinished,
+  onActiveChange,
+  profileId = null,
+}: LiveCameraPanelProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
   const captureRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,6 +92,11 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
   const smoothedRef = useRef<Map<number, [number, number, number, number]>>(new Map());
   const suppressedRef = useRef({ candidate: 0, score: 0, size: 0 });
   const lastFrameRef = useRef<{ frame: LiveFrame; drawn: LiveTrack[] } | null>(null);
+  // Stage 8.2 transport state. The sequence number is sent with every frame so
+  // the API can report a gap instead of silently losing it.
+  const seqRef = useRef(0);
+  const [transport, setTransport] = useState<LiveTransport | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
   const [hiddenNow, setHiddenNow] = useState<LiveTrackView[]>([]);
@@ -94,6 +111,45 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+  }, []);
+
+  const handleTrackEnded = useCallback(async function reconnectHandler() {
+    if (!liveIdRef.current) return;
+    setReconnecting(true);
+    setError("The camera stream ended. Reconnecting to the same capture…");
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 1000 * attempt));
+      if (!liveIdRef.current) {
+        setReconnecting(false);
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        streamRef.current = stream;
+        const early = videoRef.current;
+        if (early) {
+          early.srcObject = stream;
+          await early.play();
+        }
+        stream.getVideoTracks()[0]?.addEventListener(
+          "ended",
+          () => void reconnectHandler(),
+          { once: true },
+        );
+        setReconnecting(false);
+        setError(null);
+        return;
+      } catch {
+        // try again; the server keeps the capture open for its idle timeout
+      }
+    }
+    setReconnecting(false);
+    setError(
+      "The camera could not be reconnected. The capture stays open on the server for up to 180 s; start the camera again or discard the capture.",
+    );
   }, []);
 
   const stopCamera = useCallback(() => {
@@ -227,13 +283,19 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
     }
     const context = capture.getContext("2d");
     if (!context) return;
+    const capturedAt = Date.now();
     context.drawImage(video, 0, 0, width, height);
     const blob = await new Promise<Blob | null>((resolve) => {
       capture.toBlob(resolve, "image/jpeg", LIVE_JPEG_QUALITY);
     });
     if (!blob) return;
     try {
-      const result = await api.liveFrame(liveId, blob);
+      const result = await api.liveFrame(liveId, blob, {
+        frameSeq: seqRef.current,
+        capturedTsMs: capturedAt,
+      });
+      seqRef.current += 1;
+      setTransport(result.transport ?? null);
       // Stability state: how long each identity has been visible, and the box
       // we actually draw for it. Filtering happens here, on the display path
       // only — the API still persists every observation it measured.
@@ -328,6 +390,9 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
     smoothedRef.current = new Map();
     suppressedRef.current = { candidate: 0, score: 0, size: 0 };
     lastFrameRef.current = null;
+    seqRef.current = 0;
+    setTransport(null);
+    setReconnecting(false);
     onActiveChange?.(true);
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -346,7 +411,12 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
       if (!video) throw new Error("The camera stage is not mounted.");
       video.srcObject = stream;
       await video.play();
-      const created = await api.liveStart();
+      stream.getVideoTracks()[0]?.addEventListener(
+        "ended",
+        () => void handleTrackEnded(),
+        { once: true },
+      );
+      const created = await api.liveStart(profileId);
       liveIdRef.current = created.session.live_id;
       setPhase("live");
       clearTimer();
@@ -369,7 +439,7 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
       setPhase("error");
       onActiveChange?.(false);
     }
-  }, [captureOnce, clearTimer, onActiveChange, stopCamera]);
+  }, [captureOnce, clearTimer, handleTrackEnded, onActiveChange, profileId, stopCamera]);
 
   const stop = useCallback(async () => {
     const liveId = liveIdRef.current;
@@ -447,7 +517,13 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
       bodyClassName="panel__body--flush"
       actions={
         <StatusPill tone={live ? "bad" : "ok"} size="sm" icon={<RadioIcon width={11} height={11} />} live={live}>
-          {live ? "Capturing" : phase === "done" ? "Stopped" : "Camera idle"}
+          {reconnecting
+            ? "Reconnecting"
+            : live
+              ? "Capturing"
+              : phase === "done"
+                ? "Stopped"
+                : "Camera idle"}
         </StatusPill>
       }
       foot={
@@ -498,6 +574,8 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
               <span className="live-hud__dot" aria-hidden="true" />
               LIVE · {liveElapsed(elapsed)} · {formatNumber(frame?.counts.frames ?? 0)} frames ·{" "}
               {frame ? `${formatNumber(frame.fps, 1)} fps` : "measuring fps"}
+              {transport ? ` · ${transport.latency_ms === null ? "—" : `${transport.latency_ms.toFixed(0)} ms`}` : ""}
+              {transport && transport.dropped > 0 ? ` · ${transport.dropped} dropped` : ""}
             </div>
           )}
 
@@ -621,6 +699,36 @@ export function LiveCameraPanel({ onFinished, onActiveChange }: LiveCameraPanelP
         </div>
 
         <div className="live-clarity" aria-live="off">
+          <div className="live-clarity__row" aria-label="Processing delay and frame delivery">
+            <div className="live-clarity__cell">
+              <span className="live-clarity__key mono">LATENCY</span>
+              <span className="live-clarity__value mono">
+                {transport?.latency_ms === null || !transport
+                  ? "—"
+                  : `${transport.latency_ms.toFixed(0)} ms`}
+              </span>
+            </div>
+            <div className="live-clarity__cell">
+              <span className="live-clarity__key mono">BACKLOG</span>
+              <span className="live-clarity__value mono">
+                {transport?.backlog_frames === null || !transport
+                  ? "—"
+                  : `${transport.backlog_frames} f`}
+              </span>
+            </div>
+            <div className="live-clarity__cell live-clarity__cell--warn">
+              <span className="live-clarity__key mono">DROPPED</span>
+              <span className="live-clarity__value mono">
+                {formatNumber(transport?.dropped ?? 0)}
+              </span>
+            </div>
+            <div className="live-clarity__cell">
+              <span className="live-clarity__key mono">PROCESSING</span>
+              <span className="live-clarity__value mono">
+                {transport ? `${transport.processing_ms.toFixed(0)} ms` : "—"}
+              </span>
+            </div>
+          </div>
           <div className="live-clarity__row">
             <div className="live-clarity__cell live-clarity__cell--accent">
               <span className="live-clarity__key mono">DRAWN NOW</span>

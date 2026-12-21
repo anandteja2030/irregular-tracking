@@ -31,6 +31,7 @@ from src.api.session_store import store as artifact_store
 from src.api.settings import settings
 from src.core.analysis_service import (AnalysisCancelled, run_analysis,
                                        save_session_to_db)
+from src.observability.performance import ResourceSampler, performance
 
 QUEUED = "queued"
 RUNNING = "running"
@@ -66,6 +67,15 @@ class JobNotFoundError(KeyError):
     """Unknown job id."""
 
 
+class JobQueueFull(Exception):
+    """The bounded waiting queue is full; the caller must retry later."""
+
+    def __init__(self, queued: int, limit: int):
+        super().__init__(f"{queued} jobs are already waiting (limit {limit})")
+        self.queued = queued
+        self.limit = limit
+
+
 class JobStateError(Exception):
     """The job is already in a terminal state."""
 
@@ -83,9 +93,11 @@ class Job:
     source_label: str
     path: Path
     max_frames: int | None
+    scene_profile_id: str | None = None
     state: str = QUEUED
     stage: str = QUEUED
     created_ts: str = field(default_factory=_now_iso)
+    queued_mono: float = field(default_factory=time.monotonic)
     started_ts: str | None = None
     ended_ts: str | None = None
     started_mono: float | None = None
@@ -127,23 +139,34 @@ class JobManager:
     def __init__(self, workers: int | None = None):
         self._lock = threading.RLock()
         self._jobs: dict[str, Job] = {}
+        self._workers = max(1, int(workers or settings.max_workers))
+        self._closed = False
+        self._max_queued = max(0, int(settings.max_queued_jobs))
         self._executor = ThreadPoolExecutor(
-            max_workers=workers or settings.max_workers,
-            thread_name_prefix="analysis")
+            max_workers=self._workers, thread_name_prefix="analysis")
 
     # ------------------------------------------------------------- lifecycle
     def submit(self, *, source_kind: str, source_ref: str,
                source_label: str, path: Path,
-               max_frames: int | None) -> Job:
+               max_frames: int | None,
+               scene_profile_id: str | None = None) -> Job:
         identity = (source_kind, source_ref, max_frames)
         with self._lock:
+            if self._closed:
+                raise JobStateError("shutting_down")
             for job in self._jobs.values():
                 if job.state in ACTIVE_STATES and job.identity() == identity:
                     raise JobDuplicateError(job)
+            queued = sum(1 for j in self._jobs.values() if j.state == QUEUED)
+            # Bounded admission: a caller cannot queue an unlimited number of
+            # jobs while the workers are busy. Existing jobs keep running.
+            if queued >= self._max_queued:
+                raise JobQueueFull(queued, self._max_queued)
             job = Job(job_id="job_" + secrets.token_hex(8),
                       session_id=_new_session_id(), source_kind=source_kind,
                       source_ref=source_ref, source_label=source_label,
-                      path=path, max_frames=max_frames)
+                      path=path, max_frames=max_frames,
+                      scene_profile_id=scene_profile_id)
             self._jobs[job.job_id] = job
             job.future = self._executor.submit(self._run, job.job_id)
             return job
@@ -215,6 +238,42 @@ class JobManager:
                            if j.state in TERMINAL_STATES]:
                 self._jobs.pop(job_id, None)
 
+    def stats(self) -> dict:
+        """Live queue and worker numbers for the performance endpoint."""
+        with self._lock:
+            states = [j.state for j in self._jobs.values()]
+            return {
+                "workers": self._workers,
+                "max_queued": self._max_queued,
+                "queued": states.count(QUEUED),
+                "running": states.count(RUNNING)
+                + states.count(CANCELLATION_REQUESTED),
+                "active": sum(1 for s in states if s in ACTIVE_STATES),
+                "closed": self._closed,
+            }
+
+    def start(self) -> None:
+        """Re-open a manager after a previous shutdown (app restart in-process)."""
+        with self._lock:
+            if not self._closed:
+                return
+            self._closed = False
+            self._executor = ThreadPoolExecutor(
+                max_workers=self._workers, thread_name_prefix="analysis")
+
+    def shutdown(self, timeout: float = 5.0) -> dict:
+        """Graceful stop: refuse new work, cancel active jobs, wait bounded."""
+        with self._lock:
+            self._closed = True
+        self.cancel_all()
+        idle = self.wait_idle(timeout=timeout)
+        try:
+            self._executor.shutdown(wait=False, cancel_futures=True)
+        except TypeError:                                  # pragma: no cover
+            self._executor.shutdown(wait=False)
+        return {"idle": bool(idle), "workers": self._workers,
+                "max_queued": self._max_queued}
+
     # ---------------------------------------------------------------- worker
     def _run(self, job_id: str) -> None:
         job = self.get(job_id)
@@ -228,6 +287,9 @@ class JobManager:
             job.stage = "opening"
             job.started_ts = _now_iso()
             job.started_mono = time.monotonic()
+        queue_depth = self.stats()["queued"]
+        sampler = ResourceSampler().start()
+        proc_started = time.monotonic()
 
         def _progress(done: int, total: int) -> None:
             with self._lock:
@@ -254,16 +316,24 @@ class JobManager:
                     job.error = error
                 if summary is not None:
                     job.summary = summary
+            if state == FAILED:
+                code = (error or {}).get("code")
+                performance.record_failure(kind="job", code=code)
 
         try:
             result = run_analysis(
                 src=str(job.path), source_label=job.source_label,
                 source_kind=job.source_kind, max_frames=job.max_frames,
                 session=job.session_id, progress=_progress, stage=_stage,
-                should_stop=job.cancel_event.is_set)
+                should_stop=job.cancel_event.is_set,
+                scene_profile_id=job.scene_profile_id)
+            proc_s = max(0.0, time.monotonic() - proc_started)
 
             if job.cancel_event.is_set():
                 _finish(CANCELLED)
+                self._record_run(job, mode="cancelled", sampler=sampler,
+                                 frames=job.processed, processing_s=proc_s,
+                                 queue_depth=queue_depth)
                 return
 
             failure = getattr(result, "error", None)
@@ -303,11 +373,42 @@ class JobManager:
                 if job.total is None:
                     job.total = frames
             _finish(COMPLETED, summary=_summarise(result))
+            self._record_run(job, mode="completed", sampler=sampler,
+                             frames=frames, processing_s=proc_s,
+                             queue_depth=queue_depth, result=result)
         except AnalysisCancelled:
             _finish(CANCELLED)
         except Exception as exc:                           # noqa: BLE001
             _finish(FAILED, error={"code": "job_crashed",
                                    "message": str(exc)})
+
+    def _record_run(self, job: Job, *, mode: str, sampler: ResourceSampler,
+                    frames: int, processing_s: float, queue_depth: int,
+                    result: Any = None) -> None:
+        """Store the measured cost of one job (nothing is estimated)."""
+        sample = sampler.stop()
+        with self._lock:
+            end = job.ended_mono if job.ended_mono is not None else time.monotonic()
+            e2e_s = max(0.0, end - job.queued_mono)
+            wait_s = max(0.0, (job.started_mono or end) - job.queued_mono)
+        processing_fps = (frames / processing_s) if processing_s > 0 else None
+        performance.record_run(
+            kind="job", job_id=job.job_id, session_id=job.session_id,
+            source_kind=job.source_kind, outcome=mode,
+            frames=int(frames),
+            processing_s=round(processing_s, 3),
+            processing_fps=(round(processing_fps, 2)
+                            if processing_fps is not None else None),
+            queue_wait_s=round(wait_s, 3),
+            e2e_latency_s=round(e2e_s, 3),
+            wall_s=sample["wall_s"],
+            cpu_percent=sample["cpu_percent"],
+            rss_peak_mb=sample["rss_peak_mb"],
+            queue_depth=int(queue_depth),
+            workers=self._workers,
+            active_tracks_peak=int(getattr(result, "peak_active_tracks", 0) or 0),
+            inference_frames=int(getattr(result, "inference_frames", 0) or 0),
+            dropped_frames=0)
 
     # --------------------------------------------------------------- helpers
     def _get_locked(self, job_id: str) -> Job:
@@ -337,6 +438,7 @@ class JobManager:
                 "label": job.source_label,
                 "max_frames": job.max_frames,
             },
+            "scene_profile_id": job.scene_profile_id,
             "progress": {
                 "processed": job.processed,
                 "total": total,

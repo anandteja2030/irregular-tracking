@@ -99,6 +99,51 @@ class TrackingModel(BaseModel):
     position_gate_px: float = Field(gt=0, le=5000)
     kalman_process_noise: float = Field(gt=0, le=1000)
     kalman_measurement_noise: float = Field(gt=0, le=10_000)
+    high_confidence_threshold: float = Field(gt=0, le=1)
+    low_confidence_threshold: float = Field(gt=0, le=1)
+    reid_max_gap_frames: int = Field(ge=0, le=10_000)
+    reid_position_factor: float = Field(gt=0, le=10)
+    reid_appearance_max: float = Field(gt=0, le=1)
+    appearance_weight: float = Field(ge=0, le=1000)
+
+
+class MovementModel(BaseModel):
+    model_config = _STRICT
+
+    speed_window_s: float = Field(gt=0, le=10)
+    speed_smoothing_s: float = Field(gt=0, le=10)
+    heading_window_s: float = Field(gt=0, le=10)
+    heading_smoothing_s: float = Field(gt=0, le=10)
+    moving_speed_px_s: float = Field(ge=0, le=10_000)
+    stop_speed_px_s: float = Field(ge=0, le=10_000)
+    sudden_stop_min_speed_px_s: float = Field(ge=0, le=100_000)
+    sudden_stop_lookback_s: float = Field(gt=0, le=60)
+    sudden_stop_persist_s: float = Field(gt=0, le=60)
+    direction_change_deg: float = Field(gt=0, le=180)
+    direction_change_cooldown_s: float = Field(ge=0, le=60)
+    erratic_turn_rate_deg_s: float = Field(gt=0, le=10_000)
+    erratic_min_seconds: float = Field(gt=0, le=3600)
+    repeated_segment_s: float = Field(gt=0, le=60)
+    repeated_min_leg_px: float = Field(ge=0, le=100_000)
+    repeated_similarity_px: float = Field(ge=0, le=100_000)
+    repeated_min_gap_s: float = Field(ge=0, le=3600)
+    repeated_min_cycles: int = Field(ge=1, le=100)
+    back_forth_amplitude_px: float = Field(ge=0, le=100_000)
+    back_forth_min_reversals: int = Field(ge=1, le=100)
+    circular_min_turn_deg: float = Field(ge=0, le=3600)
+    circular_max_closure: float = Field(gt=0, le=1)
+    circular_min_radius_px: float = Field(ge=0, le=100_000)
+    loiter_seconds: float = Field(ge=0, le=3600)
+    loiter_stationary_factor: float = Field(gt=0, le=100)
+    long_stationary_s: float = Field(ge=0, le=3600)
+    proximity_px: float = Field(ge=0, le=100_000)
+    proximity_min_seconds: float = Field(ge=0, le=3600)
+    group_radius_px: float = Field(ge=0, le=100_000)
+    group_heading_tolerance_deg: float = Field(ge=0, le=180)
+    group_speed_ratio: float = Field(gt=0, le=1)
+    group_min_seconds: float = Field(ge=0, le=3600)
+    point_buffer: int = Field(ge=2, le=100_000)
+    speed_buffer: int = Field(ge=2, le=100_000)
 
 
 class FeatureModel(BaseModel):
@@ -206,6 +251,7 @@ class SettingsModel(BaseModel):
     color: ColorModel
     shape: ShapeModel
     tracking: TrackingModel
+    movement: MovementModel
     features: FeatureModel
     calibration: CalibrationModel
     anomaly: AnomalyModel

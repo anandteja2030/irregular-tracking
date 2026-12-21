@@ -28,6 +28,7 @@ import {
 import { QuantumFlow } from "../components/quantum";
 import { DetectionCore } from "../components/DetectionCore";
 import { RunReport } from "../components/RunReport";
+import { OperationsBoard } from "../components/OperationsBoard";
 import {
   formatBytes,
   formatDuration,
@@ -245,6 +246,10 @@ export function OverviewPage() {
             online={online}
           />
         </div>
+      </section>
+
+      <section className="section" aria-label="Operational dashboard">
+        <OperationsBoard sessionId={selectedId} />
       </section>
 
       <section className="section" aria-labelledby="overview-vitals">

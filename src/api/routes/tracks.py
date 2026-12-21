@@ -7,8 +7,9 @@ from fastapi import APIRouter, Query
 
 from src.api import analytics
 from src.api import repository as repo
-from src.api.analytics_schemas import (ObservationList, TrackDetail, TrackFramesResponse,
-                                       TrackList, TrajectoryResponse)
+from src.api.analytics_schemas import (MovementResponse, ObservationList, TrackDetail,
+                                       TrackFramesResponse, TrackList,
+                                       TrajectoryResponse)
 from src.api.errors import api_error
 
 router = APIRouter(prefix="/sessions", tags=["tracks"])
@@ -71,6 +72,24 @@ def track_detail(session_id: str, track_id: int) -> dict:
                        else analytics.trajectory_unavailable_reason(session_id)),
         },
     }
+
+
+@router.get("/{session_id}/tracks/{track_id}/movement",
+            response_model=MovementResponse,
+            summary="Stage 4 measured movement profile for one track",
+            responses={404: {"description": "Unknown session or track"}})
+def track_movement(session_id: str, track_id: int) -> dict:
+    analytics.overview_or_404(analytics.validate_session_id(session_id))
+    _require_track(session_id, track_id)
+    profile = repo.track_movement(session_id, track_id)
+    reason = None
+    if profile is None:
+        reason = ("This session has no movement profile for the track. It may "
+                  "have been analysed by a build before Stage 4, or the track "
+                  "had too few observations to measure.")
+    return {"session": session_id, "track_id": track_id,
+            "available": profile is not None, "profile": profile,
+            "reason": reason}
 
 
 @router.get("/{session_id}/tracks/{track_id}/observations",

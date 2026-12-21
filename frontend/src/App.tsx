@@ -13,15 +13,22 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { CommandRail } from "./components/CommandRail";
 import { ApiHealthProvider } from "./app/ApiHealthProvider";
+import { AuthProvider } from "./app/AuthProvider";
+import { RequireAuth } from "./app/RequireAuth";
 import { SessionProvider } from "./app/SessionProvider";
+import { LoginPage } from "./pages/LoginPage";
+import { AccessPage } from "./pages/AccessPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { VideoStudioPage } from "./pages/VideoStudioPage";
 import { TrackExplorerPage } from "./pages/TrackExplorerPage";
 import { AnomalyCenterPage } from "./pages/AnomalyCenterPage";
 import { SceneIntelligencePage } from "./pages/SceneIntelligencePage";
 import { ZonesPage } from "./pages/ZonesPage";
+import { SceneProfilesPage } from "./pages/SceneProfilesPage";
+import { CamerasPage } from "./pages/CamerasPage";
 import { EvaluationPage } from "./pages/EvaluationPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { StatusPage } from "./pages/StatusPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 
 function ShellLayout() {
@@ -76,16 +83,23 @@ function ShellLayout() {
 export function AppRoutes() {
   return (
     <Routes>
-      <Route element={<ShellLayout />}>
-        <Route path="/" element={<OverviewPage />} />
-        <Route path="/video-studio" element={<VideoStudioPage />} />
-        <Route path="/tracks" element={<TrackExplorerPage />} />
-        <Route path="/anomalies" element={<AnomalyCenterPage />} />
-        <Route path="/scene" element={<SceneIntelligencePage />} />
-        <Route path="/zones" element={<ZonesPage />} />
-        <Route path="/evaluation" element={<EvaluationPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="*" element={<NotFoundPage />} />
+      <Route path="/login" element={<LoginPage />} />
+      <Route element={<RequireAuth />}>
+        <Route element={<ShellLayout />}>
+          <Route path="/" element={<OverviewPage />} />
+          <Route path="/video-studio" element={<VideoStudioPage />} />
+          <Route path="/tracks" element={<TrackExplorerPage />} />
+          <Route path="/anomalies" element={<AnomalyCenterPage />} />
+          <Route path="/scene" element={<SceneIntelligencePage />} />
+          <Route path="/zones" element={<ZonesPage />} />
+          <Route path="/scenes" element={<SceneProfilesPage />} />
+          <Route path="/cameras" element={<CamerasPage />} />
+          <Route path="/evaluation" element={<EvaluationPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/status" element={<StatusPage />} />
+          <Route path="/access" element={<AccessPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
       </Route>
     </Routes>
   );
@@ -95,7 +109,9 @@ export default function App() {
   return (
     <BrowserRouter>
       <ApiHealthProvider>
-        <AppRoutes />
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
       </ApiHealthProvider>
     </BrowserRouter>
   );

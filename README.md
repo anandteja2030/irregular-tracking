@@ -191,15 +191,23 @@ one camera id; an empty camera id applies to every camera.
 | --- | --- |
 | `GET/POST /api/v1/zones`, `PUT/DELETE /api/v1/zones/{id}` | zone management |
 | `GET /api/v1/sessions/{id}/zone-events` | entry, exit, dwell and repeat events |
-| `GET /api/v1/sessions/{id}/anomalies/{event}` | adds `structured_evidence`, `review`, `zone_events` |
-| `POST /api/v1/sessions/{id}/anomalies/{event}/review` | `confirm`, `false_positive` or `needs_review` |
+| `GET /api/v1/sessions/{id}/anomalies/{event}` | adds `structured_evidence`, `alert`, `review`, `zone_events` |
+| `GET /api/v1/sessions/{id}/alerts` | grouped alert episodes; filter by level, status or review status |
+| `GET /api/v1/sessions/{id}/alerts/{alert}` | one episode with explanation and measured evidence |
+| `POST /api/v1/sessions/{id}/alerts/{alert}/review` | `confirmed`, `false_alert`, `needs_review` or `resolved` with note and reviewer |
+| `POST /api/v1/sessions/{id}/anomalies/{event}/review` | `confirm`, `false_positive`, `needs_review` or `resolved` |
 | `POST /api/v1/project/profiles/{id}/apply` | apply a profile to new zone defaults |
 | `GET /api/v1/sources/rtsp?url=rtsp://…` | probe an RTSP stream; credentials are redacted |
 | `GET /api/v1/admin/audit` | recent mutating requests |
 | `DELETE /api/v1/admin/sessions/{id}` | delete one session and its rows |
 
-The console adds a **Zone Control** page and shows the structured evidence
-record plus the three review actions inside the anomaly investigation panel.
+The console adds a **Zone Control** page and an **Alert episodes** panel on the
+Anomaly Intelligence Center. An episode groups the frames of one ongoing
+incident: it keeps its start and end frame, timestamps, repeated count and a
+single review decision. The explanation is generated from the measured rule,
+zone dwell and threshold, scene baseline and scores. It is not a fixed
+template result. Scores are bounded anomaly scores, never probabilities, and
+the AI classification stays separate from the human review status.
 The RTSP endpoint is a probe only: the job API still accepts a sample or an
 upload, not an RTSP URL.
 
@@ -309,6 +317,69 @@ breaks a line or leaves a bar empty; it is never drawn as zero.
   bright, high-saturation objects; low-contrast grey objects can be missed. The
   live panel states this rather than promising error-free detection, and the
   camera's measured fps and per-frame levels are reported as recorded.
+
+
+## Security and access (Stage 11)
+
+Authentication is on by default. On first start one administrator is created
+from `NEURAL_ADMIN_USERNAME` / `NEURAL_ADMIN_PASSWORD`; without a password
+variable a random one is written to `data/admin_bootstrap.txt` (owner-only,
+gitignored) and the server log names the file. Sign in at `/login`, change the
+password on the Access & Audit page, then delete the file.
+
+Roles: administrator, security operator, viewer and auditor. Permissions are
+checked by the API on every request (not only hidden in the console). Camera
+credentials stay server-side aliases. Sessions use HttpOnly SameSite cookies
+with a CSRF double-submit header; API clients can request a Bearer token with
+`"issue_token": true`. Set `NEURAL_COOKIE_SECURE=1` behind HTTPS.
+
+Key environment variables: `NEURAL_AUTH_MODE` (default `on`), `NEURAL_ADMIN_USERNAME`,
+`NEURAL_ADMIN_PASSWORD`, `NEURAL_COOKIE_SECURE`, `NEURAL_SESSION_HOURS`,
+`NEURAL_LOGIN_MAX_FAILURES`, `NEURAL_LOGIN_WINDOW_SECONDS`,
+`NEURAL_RATE_LIMIT_PER_MIN`, `NEURAL_UPLOAD_RATE_PER_MIN`,
+`NEURAL_AUDIT_RETENTION_DAYS`. Details: `docs/STAGE_11_AUTH.md`.
+
+`NEURAL_AUTH_MODE=off` is an explicit open mode for an isolated deployment;
+the historical optional `NEURAL_API_TOKEN` write gate still applies there.
+
+## Accuracy evaluation (Stage 12)
+
+No labelled CCTV dataset is bundled, so real-world accuracy is **NOT YET
+MEASURED**. The evaluation framework, dataset manifest template
+(`datasets/dataset_manifest.template.json`), annotation instructions
+(`datasets/annotation_instructions.md`), stored runs and reports are ready.
+See `docs/STAGE_12_EVALUATION.md`.
+
+
+## Performance and QA (Stages 13–14)
+
+`GET /api/v1/performance` reports measured CPU, RAM, model load time,
+processing FPS, latency, queue depth, dropped frames, active tracks/cameras
+and failures. Jobs are admitted through a bounded queue
+(`NEURAL_MAX_QUEUED_JOBS`, default 8; overflow gets HTTP 429 `queue_full`),
+live and RTSP captures have configurable session caps, and shutdown cancels
+and joins workers with a bounded wait. Re-run
+`.venv/bin/python scripts/benchmark_performance.py --api-url http://127.0.0.1:3000`
+on the host. Deployment requirements (CPU-only and GPU-capable) and the
+measured report are in `docs/STAGE_13_PERFORMANCE.md` and
+`docs/PERFORMANCE_REPORT.md`. Final QA commands, results and limits are in
+`docs/FINAL_QA_REPORT.md`.
+
+## Production deployment (Stage 15)
+
+The production split is a Vercel console and one Render Docker web service
+with SQLite on a persistent disk at `/var/data`. The repository contains
+`render.yaml`, `frontend/vercel.json`, `.env.example`,
+`frontend/.env.example` and `scripts/migrate_db.py`. Set
+`VITE_API_BASE_URL`/`VITE_WS_BASE_URL` on Vercel and
+`CORS_ALLOWED_ORIGINS`/`NEURAL_ADMIN_PASSWORD` on Render; never put a secret
+in a `VITE_*` variable. `GET /health` is liveness, `GET /ready` proves the
+database and detector model are ready. PostgreSQL is not supported by this
+build, and the service must stay at one instance and one worker. Full steps,
+environment table, limits and the verification checklist are in
+[`docs/STAGE_15_DEPLOYMENT.md`](docs/STAGE_15_DEPLOYMENT.md).
+Final implementation report: [`docs/FINAL_IMPLEMENTATION_REPORT.md`](docs/FINAL_IMPLEMENTATION_REPORT.md).
+Final QA report: [`docs/FINAL_QA_REPORT.md`](docs/FINAL_QA_REPORT.md).
 
 ## Quick start (local machine with a webcam)
 

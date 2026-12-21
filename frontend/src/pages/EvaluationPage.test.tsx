@@ -412,7 +412,9 @@ describe("evaluation and reports", () => {
       await screen.findByText("Evaluation unavailable", { selector: ".state__title" }),
     ).toBeTruthy();
     expect(screen.getByText("Evaluation read failed.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Retry request/ })).toBeTruthy();
+    expect(
+      screen.getAllByRole("button", { name: /Retry request/ }).length,
+    ).toBeGreaterThan(0);
     expect(screen.getByText(/A failed read is/)).toBeTruthy();
     expect(screen.queryByText("Accuracy")).toBeNull();
     expect(screen.queryByText("No ground-truth labels")).toBeNull();

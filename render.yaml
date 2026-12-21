@@ -1,42 +1,114 @@
-# Render Blueprint: one Docker web service that serves the API and the
-# console from the same container.
+# Render Blueprint — Stage 15 production architecture.
 #
-# Use it from the Render Dashboard:  New -> Blueprint -> pick this repo.
+#   Console (React/Vite)  -> Vercel        (frontend/ directory)
+#   API + AI pipeline     -> Render Web Service (Docker, one instance)
+#   Database              -> SQLite on a Render persistent disk at /var/data
+#   Uploads + artifacts   -> same persistent disk (private, no public URL)
+#   Model                 -> models/ inside the Docker image (/app/models)
 #
-# The Free compute plan is enough to run the app ($0, Dockerfile builds,
-# public HTTPS URL, WebSocket support). Two Free-plan behaviours matter for
-# this service:
+# Why one Web Service and a disk:
+#   * The job registry, live sessions, performance counters and rate limits
+#     are in-process, so this build runs ONE Uvicorn worker. Do not scale
+#     multiple instances against the same SQLite file (SQLite is single-writer).
+#   * Free instances have an ephemeral filesystem and 512 MB RAM: accounts,
+#     history and uploads vanish on restart and the CV pipeline is tight.
+#     A persistent disk needs the Starter plan ($7/month, 2 GB RAM).
+#   * No GPU is offered here: inference runs on CPU. The plan supports the
+#     colour/contour pipeline and small batches; raise the plan or split heavy
+#     analysis to a dedicated worker if volume grows (docs/STAGE_15_DEPLOYMENT.md).
 #
-#   * It spins down after 15 idle minutes and wakes in about a minute.
-#   * Its filesystem is ephemeral: /app/data (SQLite sessions) and the
-#     uploaded videos are lost on every deploy, restart or spin-down, so the
-#     history resets and jobs finish before a spin-down only.
-#
-# To keep sessions and exports across deploys, move this service to the
-# Starter plan ($7/month) and attach one persistent disk in the dashboard
-# (Settings -> Disks) mounted at /app/data. Only one disk is allowed per
-# service; exported CSVs are regenerated on demand, so /app/output can stay
-# ephemeral. That is why no disk is declared here: Blueprints with
-# `plan: free` cannot declare one.
+# First deploy:
+#   1. Create the Blueprint from this repo.
+#   2. Set NEURAL_ADMIN_PASSWORD and CORS_ALLOWED_ORIGINS in the dashboard
+#      (both are sync: false secrets below; nothing secret is in Git).
+#   3. Copy the service URL into Vercel as VITE_API_BASE_URL / VITE_WS_BASE_URL:
+#        VITE_API_BASE_URL=https://<service>.onrender.com/api/v1
+#        VITE_WS_BASE_URL=wss://<service>.onrender.com/api/v1
+#   4. Set CORS_ALLOWED_ORIGINS to the Vercel production URL.
+#   5. Check /health (liveness) and /ready (database + detector model).
 services:
   - type: web
     name: neural-command
     runtime: docker
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    plan: free
+    plan: starter
     region: oregon
-    # The API answers 200 here long before a first analysis finishes.
+    # Liveness only: the process answers. /ready separately proves the
+    # database is migrated and the detector model loaded.
     healthCheckPath: /health
-    # Deploy the new commit automatically after a push to main.
     autoDeployTrigger: commit
-    # Free instances have 512 MB of RAM, so the caps are set to what the
-    # engine can analyse there without being killed. Raise them if you move
-    # the service to a paid plan (2 GB on 1c-2g).
+    # One instance with a persistent disk. Do not set numInstances > 1 with
+    # SQLite, and do not use a free plan for real data.
+    disk:
+      name: neural-data
+      mountPath: /var/data
+      sizeGB: 10
     envVars:
-      - key: NEURAL_MAX_UPLOAD_MB
-        value: 32
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      # One JSON object per log line (stack traces stay server-side only).
+      - key: LOG_FORMAT
+        value: json
+      # ---- database and storage on the persistent disk -----------------
+      - key: NEURAL_DATA_DIR
+        value: /var/data
+      - key: NEURAL_DB_PATH
+        value: /var/data/app_data.db
+      - key: UPLOAD_DIRECTORY
+        value: /var/data/uploads
+      - key: NEURAL_OUTPUT_DIR
+        value: /var/data/output
+      # ---- model inside the image (never in the frontend build) --------
+      - key: MODEL_PATH
+        value: /app/models
+      # ---- browser API and cookies -------------------------------------
+      # Set this in the Render dashboard to the Vercel URL, for example
+      # https://neural-command.vercel.app (comma-separated for preview URLs).
+      - key: CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: NEURAL_COOKIE_SECURE
+        value: "1"
+      - key: NEURAL_COOKIE_SAMESITE
+        value: none
+      - key: NEURAL_HTTPS_ONLY
+        value: "1"
+      # ---- authentication ----------------------------------------------
+      - key: NEURAL_AUTH_MODE
+        value: "on"
+      - key: NEURAL_ADMIN_USERNAME
+        value: admin
+      # Set a strong password in the dashboard. If unset, a random password is
+      # written once to /var/data/admin_bootstrap.txt (owner-only) on the disk.
+      - key: NEURAL_ADMIN_PASSWORD
+        sync: false
+      # ---- limits that fit the Starter plan (2 GB RAM, 1 CPU) ----------
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "32"
       - key: NEURAL_MAX_FRAMES_CAP
-        value: 600
+        value: "1500"
       - key: NEURAL_UPLOAD_TTL_HOURS
-        value: 2
+        value: "6"
+      - key: VIDEO_RETENTION_DAYS
+        value: "7"
+      # ---- scheduled maintenance: retention + consistent SQLite backups --
+      # Off by default in code; enabled here every 6 hours. Backups go to
+      # /var/data/backups with SHA-256 sidecars and are pruned to the last 7.
+      - key: NEURAL_MAINTENANCE_INTERVAL_HOURS
+        value: "6"
+      - key: NEURAL_BACKUP_INTERVAL_HOURS
+        value: "24"
+      - key: NEURAL_BACKUP_KEEP
+        value: "7"
+      - key: NEURAL_BACKUP_DIR
+        value: /var/data/backups
+      - key: NEURAL_JOB_WORKERS
+        value: "1"
+      - key: NEURAL_MAX_QUEUED_JOBS
+        value: "4"
+      - key: NEURAL_MAX_LIVE_SESSIONS
+        value: "2"
+      - key: NEURAL_MAX_RTSP_SESSIONS
+        value: "1"

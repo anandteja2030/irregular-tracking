@@ -21,10 +21,13 @@ import cv2
 import numpy as np
 
 from config.config import load_config
+from src.analysis.alerts import AlertTracker, build_explanation
 from src.analysis.calibration import ScenarioCalibrator
+from src.analysis.coverage import CoverageTracker
 from src.analysis.episodes import EpisodeGrouper
 from src.analysis.evidence import build_evidence
 from src.analysis.features import TrackFeatureExtractor, TrajectoryFeatures
+from src.analysis.movement import TrackMovementAnalyzer
 from src.anomaly.fusion import AnomalyFusion, explain
 from src.zones import ZoneEventTracker, load_enabled_zones
 from src.ui.visualization import (draw_calibration_badge, draw_tracked_objects,
@@ -32,6 +35,19 @@ from src.ui.visualization import (draw_calibration_badge, draw_tracked_objects,
 from src.tracking.track_manager import TrackManager, TrackedObject
 from src.video.detection import ContourDetector, HSVColorDetector, ShapeDetector
 from src.video.preprocessing import Preprocessor
+
+
+def gate_level(level: str, gate: dict | None) -> tuple[str, bool]:
+    """Apply a camera calibration gate to one conclusion level.
+
+    An insufficiently calibrated camera may report at most `Suspicious`. The
+    second value says whether the level was reduced, so the why text and the
+    evidence can state the real reason.
+    """
+    if (gate is not None and not gate.get("allowed", True)
+            and level == "Irregular"):
+        return "Suspicious", True
+    return level, False
 
 
 @dataclass
@@ -52,7 +68,9 @@ class TrackingPipeline:
                  use_object_detector: bool = False,
                  report_candidates: bool = False,
                  tracking_min_hits: int | None = None,
-                 render_every: int = 1):
+                 render_every: int = 1,
+                 conclusion_gate: dict | None = None,
+                 inference_stride: int = 1):
         cfg = load_config()
         self.cfg = cfg
         self.session = session
@@ -68,10 +86,29 @@ class TrackingPipeline:
         # explicitly unconfirmed candidate) instead of hiding it until the
         # debounce finishes, so a new object is visible immediately.
         self.report_candidates = bool(report_candidates)
+        # Stage 7: a camera profile that is not sufficiently calibrated may
+        # not produce strong (Irregular) conclusions. The gate is resolved by
+        # the caller from that camera's own calibration; None means the run is
+        # not bound to a scene profile and behaves as before.
+        self.conclusion_gate = conclusion_gate or None
         # Live frames are only annotated for the thumbnail samples that will be
         # persisted, so the per-frame drawing cost is skipped in between.
         self.render_every = max(1, int(render_every))
+        # Stage 13: optional model-inference stride. 1 (default) runs the real
+        # detector on every frame. N > 1 runs it on every Nth frame; other
+        # frames fall back to the colour/motion candidates (live/RTSP) or
+        # coast the tracker (file runs). It is opt-in and must be measured on
+        # labelled clips before it is used for accuracy-sensitive work.
+        self.inference_stride = max(1, int(inference_stride))
+        self.inference_frames = 0
+        self.peak_active_tracks = 0
         self.feature_extractor = TrackFeatureExtractor(cfg.features)
+        # Stage 4: independent, additive movement measurements. The tracker
+        # still owns identity and trajectory; this layer only measures them.
+        self.movement = TrackMovementAnalyzer(cfg.movement)
+        self._movement_now: dict[int, dict] = {}
+        # Stage 6: measured frame and detection coverage for this run.
+        self.coverage = CoverageTracker()
         self.calibrator = ScenarioCalibrator(cfg.calibration)
         if detector is None:                     # shared detector + rules engine
             fusion = AnomalyFusion()
@@ -88,6 +125,7 @@ class TrackingPipeline:
         self.zone_tracker = ZoneEventTracker(self.zones)
         self.zone_events: list[dict] = []
         self.evidence: list[dict] = []
+        self.alerts = AlertTracker()
         self.episodes = EpisodeGrouper()
         self._zone_context: dict[int, list[dict]] = {}
         self._nearest: dict[int, float] = {}
@@ -116,7 +154,8 @@ class TrackingPipeline:
         self._motion_history: deque[np.ndarray] = deque(maxlen=4)
 
     # ---------------------------------------------------------------- facet
-    def process_frame(self, bgr: np.ndarray, frame_idx: int, fps: float) -> FrameResult:
+    def process_frame(self, bgr: np.ndarray, frame_idx: int, fps: float,
+                      ts_s: float | None = None) -> FrameResult:
         self.n_frames += 1
         h, w = bgr.shape[:2]
         self._frame_size = (w, h)
@@ -125,7 +164,11 @@ class TrackingPipeline:
         pm = self.preprocessor.process(bgr)
         if self.object_detector is not None:
             # The pretrained model names real objects (person, car, ...).
-            dets = self.object_detector.detect(bgr, frame_idx)
+            if self.inference_stride > 1 and (frame_idx % self.inference_stride):
+                dets = []
+            else:
+                dets = self.object_detector.detect(bgr, frame_idx)
+                self.inference_frames += 1
             if self.motion_augment:
                 # A camera sees things the 80 COCO classes do not cover and can
                 # miss small or partly hidden ones. Live sessions therefore add
@@ -138,7 +181,15 @@ class TrackingPipeline:
             dets = self._candidate_detections(pm, frame_idx)
         for det in dets:
             det.appearance = self._appearance_hist(bgr, det.bbox)
+        dead_before = len(self.tracker.dead_tracks)
         tracked = self.tracker.update(dets, frame_idx)
+        self.peak_active_tracks = max(self.peak_active_tracks,
+                                      len(self.tracker.tracks))
+        losses = max(0, len(self.tracker.dead_tracks) - dead_before)
+        self.coverage.record(
+            frame_idx, ts_s, detections=len(dets),
+            uncertain=sum(1 for d in dets if getattr(d, "uncertain", False)),
+            tracking_losses=losses)
         if self.report_candidates:
             # Observed identities only: a Kalman coast is not a visible object.
             tracked = [o for o in tracked if o.confirmed or o.misses == 0]
@@ -161,6 +212,13 @@ class TrackingPipeline:
             self._zone_context[obj.track_id] = self.zone_tracker.context(
                 obj.track_id, frame_idx, fps)
         self._nearest = self._nearest_distances(tracked)
+        movement_zones = {
+            tid: (ctx[0]["zone_name"] if ctx else None)
+            for tid, ctx in self._zone_context.items()}
+        for obj in tracked:
+            movement_zones.setdefault(obj.track_id, None)
+        self._movement_now = self.movement.observe_frame(
+            tracked, frame_idx, fps, ts_s=ts_s, zones=movement_zones)
 
         entries = [self._observe_and_classify(o, fps, scene_stats, frame_idx)
                    for o in tracked]
@@ -389,7 +447,14 @@ class TrackingPipeline:
         # detector stream learns normal patterns (after scoring)
         self.fusion.detector.observe(snap)
 
-        level = verdict.level
+        gate = self.conclusion_gate
+        gate_status = gate.get("status") if gate else None
+        level, calibration_limited = gate_level(verdict.level, gate)
+        why = verdict.why
+        if calibration_limited:
+            why = (f"{why} [calibration insufficient for this camera: "
+                   f"{gate.get('note') or gate_status}; conclusion limited to "
+                   f"Suspicious]")
         episode_id = self.episodes.assign(obj.track_id, frame_idx, level)
         zone_name = zone_context[0]["zone_name"] if zone_context else (
             zone_hit[0] if zone_hit else None)
@@ -409,16 +474,27 @@ class TrackingPipeline:
             "shape": obj.shape,
             "class_name": obj.class_name,
             "confidence": round(float(getattr(obj, "confidence", 0.0)), 3),
+            # No class means no class score: a contour track reports neither.
+            "class_confidence": (None if obj.class_name is None
+                                 and not float(getattr(obj, "class_confidence", 0.0))
+                                 else round(float(getattr(obj, "class_confidence", 0.0)), 3)),
+            "class_uncertain": bool(getattr(obj, "uncertain_class", False)),
+            "track_state": str(getattr(obj, "state", "confirmed")),
+            "reid_count": int(getattr(obj, "reid_count", 0)),
             "speed_px_s": round(snap.speed_px_s, 1),
             "direction_deg": (None if snap.direction_deg is None
                               else round(snap.direction_deg, 1)),
             "trajectory": list(obj.trajectory),
-            "level": verdict.level,
+            "level": level,
             "fused_score": verdict.fused_score,
             "rule_score": verdict.signal_score,
             "ml_score": verdict.ml_score,
             "scene_score": verdict.scene_score,
-            "why": verdict.why,
+            "why": why,
+            "calibration_limited": calibration_limited,
+            "calibration_status": gate_status,
+            "calibration_version": (gate.get("version")
+                                    if gate else None),
             # structured evidence for the investigation UI / DB
             "rules": [{"rule": s.rule, "severity": round(s.severity, 3),
                        "description": s.description} for s in signals],
@@ -432,15 +508,31 @@ class TrackingPipeline:
                             if e["track_id"] == obj.track_id
                             and e["frame_idx"] == frame_idx],
             "camera": self.session,
+            "movement": self._movement_now.get(obj.track_id, {}),
             "severity": severity,
             "category": (signals[0].rule if signals else None),
             "episode_id": episode_id,
             "snapshot": snap,
         }
         if level != "Normal":
-            self.evidence.append(build_evidence(
+            evidence = build_evidence(
                 entry, session=self.session, camera=self.session,
-                scene_stats=scene_stats, zones=zone_context))
+                scene_stats=scene_stats, zones=zone_context)
+            alert = self.alerts.observe(entry, evidence, fps)
+            if alert is not None:
+                alert_id = alert["alert_id"]
+                entry["alert_id"] = alert_id
+                evidence["alert_id"] = alert_id
+                evidence["explanation"] = build_explanation(
+                    entry, evidence, alert_id)
+                evidence["explanation_lines"] = evidence[
+                    "explanation"].split("\n")
+                evidence["observed_behavior"] = alert["observed_behavior"]
+                evidence["expected_behavior"] = alert["expected_behavior"]
+                evidence["applicable_rule"] = alert["applicable_rule"]
+                evidence["event_type"] = alert["event_type"]
+                evidence["review_status"] = alert["review_status"]
+            self.evidence.append(evidence)
         return entry
 
     # ---------------------------------------------------------- zone helpers
@@ -450,6 +542,33 @@ class TrackingPipeline:
             self.zone_tracker.finalize(self.n_frames, fps))
         return self.zone_events
 
+    def finalize_alerts(self) -> list[dict]:
+        """Close open alert episodes and return every alert for this run."""
+        return self.alerts.finalize()
+
+    def coverage_payload(self, expected_frames: int | None = None) -> dict:
+        """Measured detection coverage; complete only when nothing was lost."""
+        return self.coverage.payload(expected_frames)
+
+    def movement_profiles(self) -> list[dict]:
+        """Measured Stage 4 movement profile for every track in this run.
+
+        Call after `finalize_zones`, so the zone evidence is complete. Every
+        value comes from the observations the tracker reported; a track with
+        no evidence is simply absent instead of being guessed.
+        """
+        end_info: dict[int, dict] = {}
+        for track in self.tracker.all_time_tracks():
+            end_info[track.id] = {
+                "end_reason": track.end_reason,
+                "last_frame": track.last_frame,
+                "gap_frames": max(0, self.n_frames - 1 - track.last_frame),
+                "confidence": track.confidence,
+            }
+        self.movement.note_zone_events(self.zone_events)
+        return self.movement.profiles(frame_size=self._frame_size,
+                                      end_info=end_info)
+
     @staticmethod
     def _appearance_hist(bgr: np.ndarray, bbox) -> tuple | None:
         x, y, w, h = (int(v) for v in bbox)
@@ -458,9 +577,15 @@ class TrackingPipeline:
         if crop.size == 0:
             return None
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-        hist = cv2.calcHist([hsv], [0], None, [8], [0, 180]).flatten()
-        total = float(hist.sum()) or 1.0
-        return tuple(round(float(v) / total, 4) for v in hist)
+        # Hue carries identity; saturation separates a grey object from a
+        # coloured one. Each channel is normalised on its own, so the two parts
+        # stay comparable for a blank or grey crop.
+        hue = cv2.calcHist([hsv], [0], None, [8], [0, 180]).flatten()
+        sat = cv2.calcHist([hsv], [1], None, [4], [0, 256]).flatten()
+        hue_total = float(hue.sum()) or 1.0
+        sat_total = float(sat.sum()) or 1.0
+        return tuple([round(float(v) / hue_total, 4) for v in hue]
+                     + [round(float(v) / sat_total, 4) for v in sat])
 
     @staticmethod
     def _nearest_distances(tracked: list[TrackedObject]) -> dict[int, float]:

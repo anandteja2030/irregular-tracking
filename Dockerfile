@@ -53,5 +53,9 @@ EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=6s --start-period=40s --retries=3 \
     CMD python -c "import os,sys,urllib.request as u; p=os.environ.get('PORT','8000'); r=u.urlopen(f'http://127.0.0.1:{p}/health', timeout=5); sys.exit(0 if r.status==200 else 1)"
 
-# API + console: FastAPI serves /api/v1, /health, /docs and the built SPA.
-CMD ["sh", "-c", "python -m uvicorn src.api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# API + console: FastAPI serves /api/v1, /health, /ready, /docs and the built SPA.
+# Production: one Uvicorn worker (no reload). The job registry, live sessions
+# and rate limits are in-process, so multiple workers would not share them.
+# --proxy-headers trusts the platform TLS terminator (Render) for HTTPS and
+# forwarded client addresses; --log-level follows LOG_LEVEL.
+CMD ["sh", "-c", "exec python -m uvicorn src.api.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --proxy-headers --forwarded-allow-ips='*' --log-level ${LOG_LEVEL:-info} --no-use-colors"]

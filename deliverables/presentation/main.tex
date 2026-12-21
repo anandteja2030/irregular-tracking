@@ -1,0 +1,329 @@
+\documentclass[10pt]{beamer}
+\usepackage[utf8]{inputenc}
+
+\usepackage{multirow,rotating}
+\usepackage{color}
+\usepackage{hyperref}
+\usepackage{tikz-cd}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage{array}
+\usepackage{siunitx}
+\usepackage{mathtools,nccmath}%
+\usepackage{etoolbox, xparse} 
+\usetheme{CambridgeUS}
+\usecolortheme{dolphin}
+
+% set colors
+\definecolor{myNewColorA}{RGB}{158, 27,50}
+\definecolor{myNewColorB}{RGB}{158, 27,50}
+\definecolor{myNewColorC}{RGB}{158, 27,50} % {130,138,143}
+\setbeamercolor*{palette primary}{bg=myNewColorC}
+\setbeamercolor*{palette secondary}{bg=myNewColorB, fg = white}
+\setbeamercolor*{palette tertiary}{bg=myNewColorA, fg = white}
+\setbeamercolor*{titlelike}{fg=myNewColorA}
+\setbeamercolor*{title}{bg=myNewColorA, fg = white}
+\setbeamercolor*{item}{fg=myNewColorA}
+\setbeamercolor*{caption name}{fg=myNewColorA}
+\usefonttheme{professionalfonts}
+\usepackage{natbib}
+\usepackage{hyperref}
+%------------------------------------------------------------
+% \titlegraphic{\includegraphics[height=0.75cm]{ua_eng_logo.png}} 
+
+% logo of my university
+
+
+\titlegraphic{%
+\includegraphics[width=2cm]{LOGO.jpg}
+}
+
+\setbeamerfont{title}{size=\large}
+\setbeamerfont{subtitle}{size=\small}
+\setbeamerfont{author}{size=\small}
+\setbeamerfont{date}{size=\footnotesize}
+\setbeamerfont{institute}{size=\footnotesize}
+\title[UA]{\Large \textbf{Intelligent Irregular Object Tracking and Scene-Aware Anomaly Detection Using Computer Vision}}%title
+%\subtitle{ }%%subtitle
+\author[AUTHOR]{Anand Teja Dasari\inst{1} Mounika Gudivada\inst{1} and Akshay Pavan Vallabhapurapu\inst{1}}%%authors\\
+
+\institute[UA]{\textbf{Department of Artificial Intelligence \& Data Science,\\
+Lakireddy Bali Reddy College of Engineering (Autonomous), Mylavaram}}
+\date[\textcolor{white}{Project Review, December 2026}]
+{BATCH NO. 05\\
+Under the Guidance of \\
+Dr. Divvela Srinivasa Rao \\
+Associate Professor}
+
+% The guide's placeholder title was one line; the full project title takes three.
+% The next line only lifts the existing title-page block so the 2 cm logo is not
+% clipped by the footline. No font, colour, logo, margin or layout is changed.
+\addtobeamertemplate{title page}{\vspace*{-1.05cm}}{}
+
+\AtBeginSection[]{
+  \begin{frame}
+  \vfill
+  \centering
+  \begin{beamercolorbox}[sep=8pt,center,shadow=true,rounded=true]{title}
+    \usebeamerfont{title}\insertsectionhead\par%
+  \end{beamercolorbox}
+  \vfill
+  \end{frame}
+}
+% ------Contents below------
+%------------------------------------------------------------
+
+\begin{document}
+
+%The next statement creates the title page.
+\frame{\titlepage}
+\begin{frame}
+\frametitle{Outline}
+\tableofcontents
+\end{frame}
+
+
+% consider removing it if it's too redundant
+\AtBeginSection[]
+{
+  \begin{frame}
+    \frametitle{\textbf{Table of Contents}}
+    \tableofcontents[currentsection]
+  \end{frame}
+}
+
+%------------------------------------------------------------
+\section{\textbf{Introduction}}
+\begin{frame}{Introduction}
+\begin{itemize}
+  \item Video surveillance produces continuous footage; reviewing it manually is slow, costly and error-prone, and fixed rules do not transfer from one camera to another.
+  \item This system detects objects, keeps a stable identity for each one, records its trajectory and \emph{learns what normal movement looks like in that specific scene}.
+  \item Every object is then compared with its own history and with the surrounding objects, and any deviation is reported with a readable reason.
+  \item \textbf{Core concept:} \textcolor{myNewColorA}{DETECT $\rightarrow$ TRACK $\rightarrow$ LEARN NORMAL $\rightarrow$ COMPARE $\rightarrow$ DETECT ANOMALY $\rightarrow$ EXPLAIN}
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Problem Statement and Objectives}
+\textbf{Problem}
+\begin{itemize}
+  \item Normal behaviour differs between environments, so fixed thresholds and manual configuration do not adapt.
+  \item Many systems judge an object in isolation and return a score without an explanation; deep models need GPUs and labelled abnormal data.
+\end{itemize}
+\vspace{1pt}
+\textbf{Research question}\\
+{\small \emph{``How can a system learn normal movement in a given environment and identify objects that deviate from both their own pattern and the behaviour of surrounding objects?''}}
+\vspace{2pt}
+
+\textbf{Objectives}
+\begin{itemize}
+  \item One pipeline: detect, track, measure, self-calibrate, score, explain and persist.
+  \item Fuse individual, scene-relative and rule evidence into one calibrated status.
+  \item Deliver a working console for jobs, live capture, tracks, anomalies and reports.
+\end{itemize}
+\end{frame}
+
+\section{\textbf{Literature Survey}}
+\begin{frame}{Literature Survey (1 of 2)}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{|c|>{\raggedright\arraybackslash}p{3.9cm}|>{\raggedright\arraybackslash}p{3.5cm}|>{\raggedright\arraybackslash}p{2.5cm}|}
+\hline
+\textbf{\#} & \textbf{Work (Year)} & \textbf{Method} & \textbf{Gap} \\
+\hline
+1 & Track Any Anomalous Object: Granular Video Anomaly Detection Pipeline (2025) & Object-level anomaly localisation & No lightweight self-calibration or scene-relative comparison \\
+\hline
+2 & Odd-One-Out: Anomaly Detection by Comparing with Neighbors (2025) & Neighbour comparison of instances & Visual instances, not motion trajectories \\
+\hline
+3 & VERA: Explainable VAD via Verbalized Learning of V--L Representations (2025) & Vision--language verbalised explanations & Heavy models, high compute cost \\
+\hline
+4 & Anomaly Detection in Crowd Scenes via Cross Trajectories (2025) & Crossing-trajectory motion structure & Crowd level, not per-object reasons \\
+\hline
+5 & Deep Learning Based Anomaly Detection in Real-Time Video (2025) & Deep spatio-temporal learning & Cost and limited interpretability \\
+\hline
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Literature Survey (2 of 2)}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{|c|>{\raggedright\arraybackslash}p{3.9cm}|>{\raggedright\arraybackslash}p{3.5cm}|>{\raggedright\arraybackslash}p{2.5cm}|}
+\hline
+\textbf{\#} & \textbf{Work (Year)} & \textbf{Method} & \textbf{Gap} \\
+\hline
+6 & C\textsuperscript{2}Net: Content-Dependent and Content-Independent Cross-Attention Network (2024) & Cross-attention feature fusion & No tracking, trajectory or scene-relative explanation \\
+\hline
+7 & Appearance--Motion Heterogeneous Networks for Video Anomaly Detection (2024) & Appearance and motion branches & Complex, needs large training data \\
+\hline
+8 & Human-Centric VAD through Variational Autoencoders and Trajectory Prediction (2024) & VAE with predicted trajectories & Human-centric; no rule-level output \\
+\hline
+9 & A Survey on Deep Learning Models for Anomaly Trajectory Detection (2026) & Survey of trajectory models & No deployable lightweight system \\
+\hline
+10 & Trajectory-Based Anomaly Detection in Highway Traffic (2024) & Vehicle trajectory features & Domain-specific, limited explanation \\
+\hline
+\end{tabular}
+\end{frame}
+
+\begin{frame}{Research Gap and Contributions}
+\textbf{Typical existing pipeline}\\
+{\footnotesize \textcolor{myNewColorA}{Video $\rightarrow$ Object detection $\rightarrow$ Tracking $\rightarrow$ Rule / ML model $\rightarrow$ Anomaly score}}
+\vspace{2pt}
+
+\textbf{Observed gap}
+\begin{itemize}
+  \item No online self-calibration: thresholds are fixed or hand-tuned per camera.
+  \item Objects are scored in isolation, ignoring the behaviour of the surrounding scene.
+  \item Scores are returned without an explanation or an auditable record; deep models need GPUs and labelled abnormal events.
+\end{itemize}
+\textbf{Contribution of this work}
+\begin{itemize}
+  \item A self-calibrating scene baseline (speed percentiles and 8-octant flow) learned during the run.
+  \item Three-level evidence fusion with a readable reason for every flagged object.
+  \item A lightweight, CPU-only, end-to-end implementation with a full console.
+\end{itemize}
+\end{frame}
+
+\section{\textbf{Proposed Methodology}}
+\begin{frame}{Proposed Methodology --- System Architecture}
+\centering
+\resizebox{0.99\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=myNewColorA, fill=myNewColorA!7, rounded corners=2pt, text width=2.45cm, align=center, minimum height=1.05cm, line width=0.5pt, inner sep=3pt},
+  arr/.style={-{Stealth}, line width=0.8pt, draw=myNewColorA}
+]
+\node[box] (s1) at (0,0) {\textbf{1. Video input}\\ file, sample or webcam};
+\node[box] (s2) at (3.15,0) {\textbf{2. Validate \& decode}\\ OpenCV, fps and size};
+\node[box] (s3) at (6.30,0) {\textbf{3. Preprocess}\\ 1280$\times$720, blur $k{=}5$};
+\node[box] (s4) at (9.45,0) {\textbf{4. Detect}\\ YOLOv4-tiny $\cup$ colour/shape};
+\node[box] (s5) at (9.45,-2.15) {\textbf{5. Track \& identify}\\ Kalman + Hungarian};
+\node[box] (s6) at (6.30,-2.15) {\textbf{6. Features \& calibration}\\ speed, heading, 8-octant flow};
+\node[box] (s7) at (3.15,-2.15) {\textbf{7. Score \& fuse}\\ rules + forest + scene};
+\node[box] (s8) at (0,-2.15) {\textbf{8. Persist \& explain}\\ SQLite, console, reports};
+\draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (s3); \draw[arr] (s3) -- (s4);
+\draw[arr] (s4) -- (s5); \draw[arr] (s5) -- (s6); \draw[arr] (s6) -- (s7); \draw[arr] (s7) -- (s8);
+\end{tikzpicture}}
+\vspace{2pt}
+
+{\footnotesize Stages 1--4 and 6--7 run on every frame; stage 5 keeps identity across frames; every scored observation reaches stage 8 with its evidence.}
+\end{frame}
+
+\begin{frame}{Proposed Methodology --- Detection and Identity Tracking}
+\begin{itemize}
+  \item \textbf{Candidates.} YOLOv4-tiny (COCO classes, OpenCV DNN, $512\times512$ blob, confidence $\geq 0.25$, NMS IoU $0.45$) and HSV colour segmentation with contour shape analysis are merged; duplicates above IoU $0.35$ are dropped.
+  \item \textbf{Motion model.} Constant-velocity Kalman filter with state $[c_x,c_y,w,h,v_x,v_y]$ and measurement $[c_x,c_y,w,h]$; process noise $2.0$, measurement noise $12.0$.
+  \item \textbf{Assignment.} Hungarian algorithm (\texttt{linear\_sum\_assignment}) on cost $=$ centroid distance $-20\cdot$IoU, with a $120$\,px gate.
+  \item \textbf{Identity.} A track is confirmed after $3$ consecutive hits, may coast for $12$ frames, and keeps a $400$-point trajectory.
+  \item \textbf{Colour and shape} name objects the COCO model does not cover (for example ``red circle'').
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Proposed Methodology --- Three-Level Anomaly Detection}
+\begin{itemize}
+  \item \textbf{Level 1 --- individual.} Isolation Forest on speed, heading change and acceleration, fitted globally (80 trees, contamination $0.08$, refit every 60 observations) and against the object's own last 40 observations.
+  \item \textbf{Level 2 --- scene-relative.} Speed against the scene's $p_{90}$ and heading against the dominant flow (tolerance $70^\circ$, usable when flow share $\geq 0.30$).
+  \item \textbf{Level 3 --- rule-based.} Six interpretable rules: excessive speed, direction against flow, erratic heading, sudden acceleration, loitering and zone violation.
+  \item \textbf{Fusion.} $S = 0.45\,S_{rule} + 0.35\,S_{ML} + 0.20\,S_{scene}$, banded as Normal ($<0.40$), Suspicious ($0.40$--$0.75$) and Irregular ($\geq 0.75$).
+  \item \textbf{Output.} A ranked explanation for each flagged object, stored with the frame index and scores.
+\end{itemize}
+\end{frame}
+
+\section{\textbf{Experimental Setup}}
+\begin{frame}{Experimental Setup --- Data, Tools and Deployment}
+\begin{itemize}
+  \item \textbf{Inputs.} Bundled sample clips, uploaded recordings (MP4/AVI/MOV, 256\,MiB limit) and live webcam frames posted from the browser.
+  \item \textbf{Vision and ML.} Python 3.12, OpenCV (DNN, contours, KNN background subtraction), NumPy, Pandas, SciPy, scikit-learn.
+  \item \textbf{Service.} FastAPI with 13 routers and 38 handlers, WebSocket progress, SQLite (schema v3, 6 tables), CSV and report exports.
+  \item \textbf{Console.} React 19 with TypeScript and Vite: overview, video studio, tracks, anomalies, scene intelligence, evaluation and settings.
+  \item \textbf{Hardware.} A single CPU is sufficient --- no GPU is required for inference or for the training-free anomaly scoring.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Experimental Setup --- Verified Configuration}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{|l|l|l|l|}
+\hline
+\textbf{Parameter} & \textbf{Value} & \textbf{Parameter} & \textbf{Value} \\
+\hline
+Working frame & $1280\times720$ & Blur kernel & $5$ \\
+Detector & YOLOv4-tiny (COCO) & Network input & $512\times512$ \\
+Confidence / NMS & $0.25$ / $0.45$ & Max boxes & $40$ \\
+Colour masks & 6 HSV ranges & Blob area & $120$--$120{,}000$ \\
+Kalman state & $[c_x,c_y,w,h,v_x,v_y]$ & Position gate & $120$\,px \\
+Cost function & dist $-20\cdot$IoU & Max age / hits & $12$ / $3$ (live 2) \\
+Calibration & 2 tracks / 12\,s / 30 & Direction bins & 8 octants \\
+Forest & 80 trees, $0.08$ & Refit interval & 60 observations \\
+Fusion weights & $0.45/0.35/0.20$ & Verdict bands & $0.40$ / $0.75$ \\
+\hline
+\end{tabular}
+\vspace{3pt}
+
+{\scriptsize Values read from \texttt{config/config.py}; live capture uses \texttt{min\_hits}$=2$ so a new object appears immediately.}
+\end{frame}
+
+\section{\textbf{Results}}
+\begin{frame}{Results --- Session Overview in the Console}
+\centering
+\includegraphics[width=0.93\textwidth]{figures/console_overview.png}
+
+{\footnotesize Overview of a recorded session: outcome mix, elevated-object leaders and per-session comparison, all read from the persisted run.}
+\end{frame}
+
+\begin{frame}{Results --- Anomaly Evidence and Object Registry}
+\centering
+\includegraphics[width=0.93\textwidth]{figures/console_anomalies.png}
+
+{\footnotesize Anomaly centre: every tracked identity with its worst measured level, observation counts, peak speed and trajectory, so each verdict can be inspected.}
+\end{frame}
+
+\begin{frame}{Results --- Discussion and Testing}
+\begin{itemize}
+  \item \textbf{What the results mean.} Evidence is reported per observation (rules fired, forest score, scene deviation) instead of a single unexplained flag, so any label can be traced back to its frame.
+  \item \textbf{Testing.} 302 backend tests pass (\texttt{pytest}), 209 console tests pass across 26 files (\texttt{vitest}), and \texttt{tsc --noEmit} is clean.
+  \item \textbf{End-to-end checks.} Sample clip, uploaded file and live webcam runs each produce persisted sessions readable by every console page.
+  \item \textbf{Evaluation limit.} There is no annotated benchmark here, so MOTA/MOTP/IDF1 are not claimed; the assessment is functional and evidence-based.
+  \item \textbf{Discussion.} Thresholds are scene-relative, so normal and anomalous shares differ between sources --- the same camera and speed can legitimately change the mix.
+\end{itemize}
+\end{frame}
+
+\section{\textbf{Future Work}}
+\begin{frame}{\textbf{Future Work}}
+\begin{itemize}
+  \item Stronger detectors (YOLOv8/RT-DETR) and tracking upgrades such as ByteTrack or OC-SORT for occlusion handling.
+  \item Appearance re-identification for cross-camera identity and multi-camera monitoring.
+  \item Camera calibration/homography so speeds are reported in metres per second, plus polygon zones drawn in the console.
+  \item Annotated video export from the console (already available in the CLI), real-time alerts and edge-device deployment.
+  \item Online continuous learning, advanced group-behaviour analysis and benchmarking on MOT / UA-DETRAC style data.
+\end{itemize}
+\end{frame}
+
+
+\section{\textbf{Conclusion}}
+\begin{frame}{\textbf{Conclusion}}
+\begin{itemize}
+  \item A complete working system: detection, identity-stable tracking, movement features, online scene calibration, three-level anomaly scoring and persistence.
+  \item Decisions are explainable and scene-relative, which is the main difference from fixed-threshold surveillance analytics; no labelled abnormal data is required.
+  \item The stack is free and CPU-only: OpenCV, scikit-learn, FastAPI and SQLite behind a React console, so it runs on modest hardware.
+  \item Suitable for factories, warehouses, transport hubs, campuses, hospitals and restricted areas as a decision-support tool for human review.
+\end{itemize}
+\end{frame}
+
+\section*{Acknowledgement}  
+\begin{frame}
+
+\textcolor{myNewColorA}{\huge{\centerline{Thank you!}}}
+\vspace*{0.5cm}
+
+\textcolor{myNewColorA}{\Large{\centerline{ANY QUERIES?}}}
+
+\end{frame}
+
+\end{document}
+
+
+

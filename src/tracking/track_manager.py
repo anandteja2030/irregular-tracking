@@ -47,6 +47,9 @@ class Track:
     end_reason: str | None = None      # left_view / occluded / detector_miss
     hits: int = 0                      # consecutive matched frames (debounce)
     misses: int = 0                    # consecutive unmatched (coasting) frames
+    reid_count: int = 0                # times this identity was recovered
+    class_confidence: float = 0.0      # confidence of the class vote
+    uncertain_class: bool = False      # weak detector score, no named class
     positions: deque = field(default_factory=lambda: deque(maxlen=400))  # (frame_idx, cx, cy)
     first_frame: int = 0
     last_frame: int = 0
@@ -68,6 +71,13 @@ class Track:
     def confirmed(self) -> bool:
         return self.hits >= load_config().tracking.min_hits
 
+    @property
+    def state(self) -> str:
+        """Lifecycle label from measured counters, not a stored guess."""
+        if not self.confirmed:
+            return "tentative"
+        return "coasting" if self.misses else "confirmed"
+
     def age_frames(self) -> int:
         return self.last_frame - self.first_frame + 1
 
@@ -87,7 +97,11 @@ class TrackedObject:
     confirmed: bool
     misses: int
     confidence: float = 0.0
+    class_confidence: float = 0.0
     appearance: tuple | None = None
+    state: str = "confirmed"
+    reid_count: int = 0
+    uncertain_class: bool = False
 
 
 class TrackManager:
@@ -114,6 +128,7 @@ class TrackManager:
         t = Track(id=self._next_id, kf=kf, color=det.color, shape=det.shape,
                   class_name=det.class_name,
                   confidence=float(det.confidence),
+                  class_confidence=float(det.confidence),
                   appearance=getattr(det, "appearance", None),
                   hits=1, misses=0, first_frame=frame_idx, last_frame=frame_idx)
         if det.class_name:
@@ -151,7 +166,8 @@ class TrackManager:
                 # only separate candidates whose positions are already close.
                 appearance = getattr(d, "appearance", None)
                 if t.appearance is not None and appearance is not None:
-                    cost += 25.0 * _hist_distance(t.appearance, appearance)
+                    cost += self.cfg.appearance_weight * _hist_distance(
+                        t.appearance, appearance)
                 C[i, j] = cost
         return C
 
@@ -162,66 +178,29 @@ class TrackManager:
         for t in self.tracks:
             t.kf.predict()
 
-        # 2) assign
-        C = self._cost_matrix(self.tracks, detections)
+        # 2) ByteTrack-style two-stage association. Confident detections are
+        # matched first; weak detections then recover tracks still unmatched.
+        # A weak detection can never start a new identity on its own.
+        high = [j for j, d in enumerate(detections) if self._tier(d) == "high"]
+        low = [j for j, d in enumerate(detections) if self._tier(d) == "low"]
         matched_t: set[int] = set()
         matched_d: set[int] = set()
-        if C.size:
-            rows, cols = linear_sum_assignment(C)
-            for r, c in zip(rows, cols):
-                t, d = self.tracks[r], detections[c]
-                dist = float(np.hypot(t.centroid[0] - d.centroid[0],
-                                      t.centroid[1] - d.centroid[1]))
-                if dist > self.cfg.position_gate_px:
-                    continue
-                matched_t.add(r)
-                matched_d.add(c)
-                t.kf.update(d.centroid[0], d.centroid[1], float(d.bbox[2]), float(d.bbox[3]))
-                if d.color is not None:                  # stable colour of blob
-                    t.color = d.color
-                if d.class_name:
-                    # Majority vote keeps one occasional mis-read frame from
-                    # renaming a whole track.
-                    t.class_votes[d.class_name] = t.class_votes.get(d.class_name, 0) + 1
-                    t.class_name = max(t.class_votes.items(), key=lambda kv: kv[1])[0]
-                    # Confidence decays slowly so one weak frame cannot make a
-                    # well-seen object look uncertain.
-                    t.confidence = round(max(t.confidence * 0.85, float(d.confidence)), 3)
-                t.shape = d.shape
-                if getattr(d, "appearance", None) is not None:
-                    t.appearance = d.appearance
-                t.hits += 1
-                t.misses = 0
-                t.last_frame = frame_idx
-                t.positions.append((frame_idx, *d.centroid))
+        self._associate(list(range(len(self.tracks))), high, detections,
+                        matched_t, matched_d, self.cfg.position_gate_px,
+                        frame_idx)
+        remaining_t = [i for i in range(len(self.tracks))
+                       if i not in matched_t]
+        if low and remaining_t:
+            self._associate(remaining_t, low, detections, matched_t,
+                            matched_d,
+                            max(20.0, self.cfg.position_gate_px * 0.75),
+                            frame_idx)
 
-        # 3) new tentative tracks for unmatched detections
-        # New identities are created after matching, so only tracks that
-        # existed at the start of this frame can be "missing" during aging.
+        # 3) aging / culling. New identities are created after this step, so
+        # only tracks that existed at the start of the frame can go missing.
         existing = len(self.tracks)
-        for j, d in enumerate(detections):
-            if j in matched_d:
-                continue
-            # A detection that heavily overlaps one already assigned to a track
-            # is the same object seen twice (fragmented mask, colour + motion
-            # paths agreeing). Starting a second track would draw a duplicate
-            # box on one object, so it is dropped instead.
-            duplicate = False
-            for k in matched_d:
-                o = detections[k]
-                iou = self._iou(d.centroid[0], d.bbox[2], d.centroid[1], d.bbox[3],
-                                o.centroid[0], o.bbox[2], o.centroid[1], o.bbox[3])
-                if iou > 0.35:
-                    duplicate = True
-                    break
-            if duplicate:
-                continue
-            self.tracks.append(self._new_track(d, frame_idx))
-
-        # 4) aging / culling
-        matched_t_idx = {r for r in matched_t}
         for i, t in enumerate(self.tracks):
-            if i < existing and i not in matched_t_idx:
+            if i < existing and i not in matched_t:
                 t.misses += 1
         alive: list[Track] = []
         for t in self.tracks:
@@ -232,9 +211,168 @@ class TrackManager:
                 alive.append(t)
         self.tracks = alive
 
-        # 5) snapshot
+        # 4) appearance re-identification of a recently lost identity before
+        # a new id is created. It needs a real appearance descriptor, a
+        # compatible class, a plausible position and a short gap. Without all
+        # four the detection becomes a new track instead.
+        remaining_high = [j for j in high if j not in matched_d]
+        if remaining_high and self.cfg.reid_max_gap_frames > 0:
+            matched_d |= self._reidentify(remaining_high, detections,
+                                          frame_idx)
+
+        # 5) new tentative tracks for unmatched confident detections
+        created: set[int] = set()
+        for j in high:
+            if j in matched_d:
+                continue
+            d = detections[j]
+            # A detection that heavily overlaps one already assigned to a track
+            # is the same object seen twice (fragmented mask, colour + motion
+            # paths agreeing). The same applies to another new detection in
+            # this frame, so one object can never start two identities.
+            duplicate = False
+            for k in list(matched_d) + list(created):
+                o = detections[k]
+                iou = self._iou(d.centroid[0], d.bbox[2], d.centroid[1], d.bbox[3],
+                                o.centroid[0], o.bbox[2], o.centroid[1], o.bbox[3])
+                if iou > 0.35:
+                    duplicate = True
+                    break
+            if duplicate:
+                continue
+            created.add(j)
+            self.tracks.append(self._new_track(d, frame_idx))
+
+        # 6) snapshot
         out = [self._snapshot(t, frame_idx) for t in self.tracks]
         return out
+
+    # ------------------------------------------------------- association
+    def _tier(self, detection) -> str:
+        """High, low or ignored detector confidence for association."""
+        confidence = float(getattr(detection, "confidence", 0.0) or 0.0)
+        if confidence <= 0:
+            return "high"        # colour/shape candidate has no class score
+        if confidence >= self.cfg.high_confidence_threshold:
+            return "high"
+        if confidence >= self.cfg.low_confidence_threshold:
+            return "low"
+        return "ignore"
+
+    def _associate(self, track_indices: list[int], det_indices: list[int],
+                   detections: list[ObjectDetection], matched_t: set[int],
+                   matched_d: set[int], gate: float, frame_idx: int) -> None:
+        """One Hungarian association step over a subset of tracks and dets."""
+        if not track_indices or not det_indices:
+            return
+        cost = np.zeros((len(track_indices), len(det_indices)))
+        for r, ti in enumerate(track_indices):
+            t = self.tracks[ti]
+            px, py = t.centroid
+            pw, ph = t.box_wh
+            for c, dj in enumerate(det_indices):
+                d = detections[dj]
+                dx, dy = d.centroid
+                iou = self._iou(px, pw, py, ph, dx, d.bbox[2], dy, d.bbox[3])
+                distance = float(np.hypot(px - dx, py - dy))
+                value = distance - 20.0 * iou
+                appearance = getattr(d, "appearance", None)
+                if t.appearance is not None and appearance is not None:
+                    value += self.cfg.appearance_weight * _hist_distance(
+                        t.appearance, appearance)
+                cost[r, c] = value
+        rows, cols = linear_sum_assignment(cost)
+        for r, c in zip(rows, cols):
+            ti, dj = track_indices[r], det_indices[c]
+            if ti in matched_t or dj in matched_d:
+                continue
+            track, detection = self.tracks[ti], detections[dj]
+            distance = float(np.hypot(track.centroid[0] - detection.centroid[0],
+                                      track.centroid[1] - detection.centroid[1]))
+            if distance > gate:
+                continue
+            self._apply_detection(track, detection, frame_idx)
+            matched_t.add(ti)
+            matched_d.add(dj)
+
+    def _apply_detection(self, t: Track, d: ObjectDetection,
+                         frame_idx: int) -> None:
+        """Apply one matched observation to a track's state and history."""
+        t.kf.update(d.centroid[0], d.centroid[1], float(d.bbox[2]), float(d.bbox[3]))
+        if d.color is not None:                      # stable colour of blob
+            t.color = d.color
+        if d.class_name:
+            # Majority vote keeps one occasional mis-read frame from renaming
+            # a whole track.
+            t.class_votes[d.class_name] = t.class_votes.get(d.class_name, 0) + 1
+            t.class_name = max(t.class_votes.items(), key=lambda kv: kv[1])[0]
+            # Confidence decays slowly so one weak frame cannot make a
+            # well-seen object look uncertain.
+            t.confidence = round(max(t.confidence * 0.85, float(d.confidence)), 3)
+            t.class_confidence = round(float(d.confidence), 3)
+            t.uncertain_class = False
+        elif getattr(d, "uncertain", False):
+            t.uncertain_class = True
+        t.shape = d.shape
+        if getattr(d, "appearance", None) is not None:
+            t.appearance = d.appearance
+        t.hits += 1
+        t.misses = 0
+        t.last_frame = frame_idx
+        t.positions.append((frame_idx, *d.centroid))
+
+    def _reidentify(self, det_indices: list[int], detections: list[ObjectDetection],
+                    frame_idx: int) -> set[int]:
+        """Recover recently lost identities with appearance + position.
+
+        Returns the detection indices that were assigned. A candidate must
+        have a real appearance descriptor on both sides, a compatible class, a
+        gap no longer than `reid_max_gap_frames`, a distance within
+        `reid_position_factor` times the normal gate, and an appearance
+        distance within `reid_appearance_max`.
+        """
+        matched: set[int] = set()
+        candidates = [
+            t for t in self.dead_tracks
+            if t.appearance is not None
+            and 0 < frame_idx - t.last_frame <= self.cfg.reid_max_gap_frames
+        ]
+        if not candidates:
+            return matched
+        used: set[int] = set()
+        for dj in det_indices:
+            d = detections[dj]
+            if d.appearance is None:
+                continue
+            best = None
+            best_score = None
+            for t in candidates:
+                if id(t) in used:
+                    continue
+                if (t.class_name and d.class_name
+                        and t.class_name != d.class_name):
+                    continue
+                distance = float(np.hypot(t.centroid[0] - d.centroid[0],
+                                          t.centroid[1] - d.centroid[1]))
+                if distance > self.cfg.position_gate_px * self.cfg.reid_position_factor:
+                    continue
+                similarity = _hist_distance(t.appearance, d.appearance)
+                if similarity > self.cfg.reid_appearance_max:
+                    continue
+                score = similarity + distance / max(self.cfg.position_gate_px, 1.0)
+                if best_score is None or score < best_score:
+                    best, best_score = t, score
+            if best is None:
+                continue
+            used.add(id(best))
+            matched.add(dj)
+            if best in self.dead_tracks:
+                self.dead_tracks.remove(best)
+            best.reid_count += 1
+            best.end_reason = None
+            self._apply_detection(best, d, frame_idx)
+            self.tracks.append(best)
+        return matched
 
     def _snapshot(self, t: Track, frame_idx: int) -> TrackedObject:
         return TrackedObject(
@@ -250,7 +388,12 @@ class TrackManager:
             confirmed=t.hits >= self.min_hits,
             misses=t.misses,
             confidence=t.confidence,
+            class_confidence=t.class_confidence,
             appearance=t.appearance,
+            state=("tentative" if t.hits < self.min_hits else
+                   ("coasting" if t.misses else "confirmed")),
+            reid_count=t.reid_count,
+            uncertain_class=t.uncertain_class,
         )
 
     def _end_reason(self, track: Track) -> str:

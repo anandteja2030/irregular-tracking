@@ -114,12 +114,18 @@ class GroundTruthObject:
     category: str | None
     frames: dict[int, BoundingBox]
     trajectory: tuple[TrajectoryPoint, ...]
+    # Stage 12: optional object class for per-class detection metrics.
+    object_class: str | None = None
 
 
 @dataclass(frozen=True)
 class GroundTruthVideo:
     video_id: str
     objects: tuple[GroundTruthObject, ...]
+    # Stage 12 dataset context. Optional so schema-1 documents still load.
+    category: str | None = None
+    conditions: tuple[str, ...] = ()
+    source: str | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +134,11 @@ class Prediction:
     bbox: BoundingBox
     level: str
     category: str | None
+    # Stage 12: optional class, detector confidence and continuous anomaly
+    # score. Metrics that need them report "unavailable" when absent.
+    object_class: str | None = None
+    confidence: float | None = None
+    anomaly_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -217,6 +228,12 @@ def _optional_text(value: Any, path: str) -> str | None:
     if value is None:
         return None
     return _string(value, path)
+
+
+def _optional_number(value: Any, path: str) -> float | None:
+    if value is None:
+        return None
+    return _number(value, path)
 
 
 def _ground_truth_label(value: Any, path: str) -> str:
@@ -310,9 +327,23 @@ def parse_ground_truth(document: Any) -> tuple[GroundTruthVideo, ...]:
                         y=_number(point.get("y"), f"{point_path}.y")))
             objects.append(GroundTruthObject(
                 object_id=object_id, label=label, category=category,
-                frames=frames, trajectory=tuple(trajectory)))
-        videos.append(GroundTruthVideo(video_id=video_id,
-                                       objects=tuple(objects)))
+                frames=frames, trajectory=tuple(trajectory),
+                object_class=_optional_text(
+                    obj.get("object_class"), f"{object_path}.object_class")))
+        raw_conditions = video.get("conditions")
+        conditions: tuple[str, ...] = ()
+        if raw_conditions is not None:
+            conditions = tuple(
+                _string(item, f"{video_path}.conditions[{index}]")
+                for index, item in enumerate(
+                    _list(raw_conditions, f"{video_path}.conditions")))
+        videos.append(GroundTruthVideo(
+            video_id=video_id, objects=tuple(objects),
+            category=_optional_text(video.get("category"),
+                                    f"{video_path}.category"),
+            conditions=conditions,
+            source=_optional_text(video.get("source"),
+                                  f"{video_path}.source")))
     if not videos:
         _fail("ground_truth.videos", "must contain at least one video")
     return tuple(videos)
@@ -349,13 +380,22 @@ def parse_predictions(document: Any) -> dict[str, PredictionVideo]:
                     _fail(f"{object_path}.track_id",
                           f"duplicate track id {track_id!r} in frame")
                 seen_tracks.add(track_id)
+                confidence = obj.get("confidence")
+                anomaly_score = obj.get("anomaly_score")
                 predictions.append(Prediction(
                     track_id=track_id,
                     bbox=_bbox(obj.get("bbox"), f"{object_path}.bbox"),
                     level=_prediction_level(obj.get("level"),
                                             f"{object_path}.level"),
                     category=_optional_text(obj.get("category"),
-                                            f"{object_path}.category")))
+                                            f"{object_path}.category"),
+                    object_class=_optional_text(
+                        obj.get("object_class"),
+                        f"{object_path}.object_class"),
+                    confidence=(None if confidence is None else _number(
+                        confidence, f"{object_path}.confidence")),
+                    anomaly_score=(None if anomaly_score is None else _number(
+                        anomaly_score, f"{object_path}.anomaly_score"))))
             frames[frame_idx] = tuple(predictions)
         videos[video_id] = PredictionVideo(video_id=video_id, frames=frames)
     return videos

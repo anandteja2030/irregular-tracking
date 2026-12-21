@@ -291,6 +291,56 @@ class TrackDetail(TrackItem):
     trajectory: TrajectoryAvailability
 
 
+class MovementResponse(BaseModel):
+    """Stage 4 measured movement profile for one track.
+
+    The profile is stored as the exact measured JSON document. `profile` is
+    None when this session predates movement analysis, and `reason` then
+    explains why no profile exists.
+    """
+    model_config = _STRICT
+
+    session: str
+    track_id: int
+    available: bool
+    profile: dict | None
+    reason: str | None
+
+
+class TrackingEvaluationResponse(BaseModel):
+    """Standard tracking metrics, or the reason they are unavailable."""
+    model_config = _STRICT
+
+    session: str
+    available: bool
+    reason: str
+    distance_px: float | None
+    idf1: float | None
+    hota: float | None
+    detection_accuracy: float | None
+    association_accuracy: float | None
+    id_switches: int | None
+    fragmented_tracks: int | None
+    gt_tracks: int | None
+    mostly_tracked_tracks: int | None
+    partly_tracked_tracks: int | None
+    mean_track_coverage: float | None
+    matched_detections: int | None
+    gt_detections: int | None
+    predicted_detections: int | None
+    counts: dict | None
+
+
+class CoverageResponse(BaseModel):
+    """Measured detection coverage; never claims complete when frames are lost."""
+    model_config = _STRICT
+
+    session: str
+    available: bool
+    reason: str | None
+    coverage: dict | None
+
+
 class TrajectoryPoint(BaseModel):
     model_config = _STRICT
 
@@ -300,6 +350,9 @@ class TrajectoryPoint(BaseModel):
     level: str | None
     speed_px_s: float | None
     direction_deg: float | None
+    # Real box size at this observation; None when the run predates it.
+    box_w: float | None = None
+    box_h: float | None = None
 
 
 class TrajectoryResponse(BaseModel):
@@ -342,6 +395,15 @@ class ObservationItem(BaseModel):
     scores: ScoreSet
     motion: MotionSet
     summary: str
+    camera: str | None = None
+    object_class: str | None = None
+    class_confidence: float | None = None
+    class_uncertain: bool | None = None
+    track_state: str | None = None
+    reid_count: int = 0
+    severity: str | None = None
+    episode_id: str | None = None
+    alert_id: str | None = None
 
 
 class ObservationList(BaseModel):
@@ -454,7 +516,79 @@ class AnomalyDetail(AnomalyItem):
     # null/empty when the session predates them.
     structured_evidence: dict | None = None
     review: dict | None = None
+    alert: dict | None = None
     zone_events: list[dict] = Field(default_factory=list)
+    # Stage 9: camera/video context, the operator inspection moment and the
+    # measured normal baseline. Every value is persisted or null.
+    video: dict | None = None
+    inspection: dict | None = None
+    baseline: dict | None = None
+
+
+class AlertReview(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    status: str
+    note: str | None = None
+    reviewer: str | None = None
+    updated_ts: str | None = None
+
+
+class AlertItem(BaseModel):
+    """One grouped alert episode; every value is persisted with the alert."""
+    model_config = ConfigDict(extra="allow")
+
+    alert_id: str
+    session: str
+    camera: str | None
+    track_id: int
+    object_class: str | None
+    object_confidence: float | None
+    event_type: str
+    applicable_rule: str | None
+    severity: str | None
+    severity_score: float | None
+    classification: str
+    anomaly_score: float | None
+    rule_score: float | None
+    ml_score: float | None
+    scene_score: float | None
+    observed_behavior: str
+    expected_behavior: str
+    evidence_summary: str | None
+    evidence_measurements: list[dict] = Field(default_factory=list)
+    scene_profile: dict = Field(default_factory=dict)
+    model_confidence: dict = Field(default_factory=dict)
+    confidence_note: str | None
+    explanation: str
+    explanation_lines: list[str] = Field(default_factory=list)
+    recommended_action: str
+    review_status: str
+    review: AlertReview | None = None
+    start_frame: int
+    end_frame: int
+    start_ts: str | None
+    end_ts: str | None
+    start_s: float | None
+    end_s: float | None
+    duration_s: float | None
+    repeated_count: int
+    peak_score: float | None
+    status: str
+    created_ts: str | None
+    updated_ts: str | None
+
+
+class AlertList(BaseModel):
+    model_config = _STRICT
+
+    total: int
+    count: int
+    limit: int
+    offset: int
+    severity: str | None
+    status: str | None
+    alerts: list[AlertItem]
 
 
 # ---------------------------------------------------------------------- media

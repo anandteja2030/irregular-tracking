@@ -8,7 +8,8 @@ like any file-based run.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel, Field
 
 from src.api.errors import api_error
 from src.api.live import (
@@ -38,12 +39,27 @@ def _translate(exc: Exception) -> HTTPException:
     return api_error(500, "live_failed", str(exc))
 
 
+class LiveCreateRequest(BaseModel):
+    # Optional Stage 7 binding: the camera scene profile this webcam stands
+    # for. Its own calibration gate then limits strong conclusions.
+    profile_id: str | None = Field(default=None, max_length=120)
+
+
 @router.post("/sessions", status_code=201,
              summary="Open a live camera session",
-             responses={429: {"description": "Too many concurrent captures"}})
-def create_live_session() -> dict:
+             responses={429: {"description": "Too many concurrent captures"},
+                        404: {"description": "Unknown scene profile"}})
+def create_live_session(request: LiveCreateRequest | None = None) -> dict:
+    body = request or LiveCreateRequest()
+    gate = None
+    if body.profile_id is not None:
+        from src.scenes import gate as scene_gate_for, get_profile
+        if get_profile(body.profile_id) is None:
+            raise api_error(404, "scene_not_found",
+                            f"No scene profile with id {body.profile_id!r}.")
+        gate = scene_gate_for(body.profile_id)
     try:
-        return {"session": manager.create()}
+        return {"session": manager.create(body.profile_id, gate)}
     except LiveLimitError as exc:
         raise _translate(exc) from exc
 
@@ -68,8 +84,17 @@ def get_live_session(live_id: str) -> dict:
                         409: {"description": "Session already stopped"},
                         413: {"description": "Frame too large"},
                         422: {"description": "Undecodable frame"}})
-def ingest_frame(live_id: str, frame: UploadFile = File(
-        ..., description="A JPEG or PNG webcam frame")) -> dict:
+def ingest_frame(
+        live_id: str,
+        frame: UploadFile = File(..., description="A JPEG or PNG webcam frame"),
+        frame_seq: int | None = Form(
+            default=None,
+            description="Monotonic client frame number; a gap is reported as "
+                        "dropped frames, never silently discarded"),
+        captured_ts_ms: float | None = Form(
+            default=None,
+            description="Client capture time in epoch milliseconds, used to "
+                        "measure real transport latency")) -> dict:
     """Decode the frame, run the real pipeline once, return its tracking output.
 
     The response carries bounding boxes, levels, scores and the human-readable
@@ -78,7 +103,8 @@ def ingest_frame(live_id: str, frame: UploadFile = File(
     """
     try:
         payload = frame.file.read()
-        return manager.ingest(live_id, payload)
+        return manager.ingest(live_id, payload, frame_seq=frame_seq,
+                              captured_ts_ms=captured_ts_ms)
     except (LiveNotFound, LiveStateError, LiveLimitError, LiveFrameError) as exc:
         raise _translate(exc) from exc
 

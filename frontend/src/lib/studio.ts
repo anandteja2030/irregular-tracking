@@ -143,9 +143,25 @@ export function jobSocketUrl(
   jobId: string,
   base: string = API_BASE,
   origin: string = typeof window !== "undefined" ? window.location.origin : "http://localhost",
+  wsBase: string = import.meta.env.VITE_WS_BASE_URL ?? "",
 ): string {
+  const id = encodeURIComponent(jobId);
+  const explicit = (wsBase ?? "").trim().replace(/\/+$/, "");
+  if (explicit) {
+    // VITE_WS_BASE_URL is the WebSocket base of the same API prefix, for
+    // example wss://neural-api.onrender.com/api/v1. An http(s) value is
+    // converted to ws(s) so one URL style works in either field.
+    const absolute = /^wss?:\/\//i.test(explicit)
+      ? explicit
+      : /^https?:\/\//i.test(explicit)
+        ? explicit.replace(/^http/i, "ws")
+        : new URL(explicit, origin).toString()
+            .replace(/^http/i, "ws")
+            .replace(/\/+$/, "");
+    return `${absolute}/jobs/${id}/ws`;
+  }
   const trimmed = base.replace(/\/+$/, "");
-  const path = `${trimmed}/jobs/${encodeURIComponent(jobId)}/ws`;
+  const path = `${trimmed}/jobs/${id}/ws`;
   const url = new URL(path, origin);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   return url.toString();

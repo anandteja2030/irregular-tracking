@@ -1,4 +1,9 @@
-import type { InputHTMLAttributes, ReactNode } from "react";
+import type {
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from "react";
 
 export interface FieldProps
   extends Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "className" | "size"> {
@@ -71,6 +76,162 @@ export function Field({
           {hint}
         </p>
       ) : null}
+    </div>
+  );
+}
+
+export interface SelectFieldProps
+  extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "id" | "className"> {
+  id: string;
+  label: string;
+  hint?: string;
+  error?: string;
+  children: ReactNode;
+  className?: string;
+}
+
+/** Labelled select with the same look, hint and error wiring as Field. */
+export function SelectField({
+  id,
+  label,
+  hint,
+  error,
+  children,
+  className = "",
+  required,
+  ...select
+}: SelectFieldProps) {
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = error ? errorId : hintId;
+
+  return (
+    <div className={`field ${error ? "field--error" : ""} ${className}`.trim()}>
+      <label className="field__label mono" htmlFor={id} data-required={required || undefined}>
+        {label}
+      </label>
+      <div className="field__control">
+        <select
+          {...select}
+          id={id}
+          className="field__input field__input--select"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          required={required}
+        >
+          {children}
+        </select>
+      </div>
+      {error ? (
+        <p className="field__error" id={errorId} role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="field__hint" id={hintId}>
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export interface TextareaFieldProps
+  extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "id" | "className"> {
+  id: string;
+  label: string;
+  hint?: string;
+  error?: string;
+  mono?: boolean;
+  className?: string;
+}
+
+/** Labelled multiline input with hint and error wiring. */
+export function TextareaField({
+  id,
+  label,
+  hint,
+  error,
+  mono = false,
+  className = "",
+  required,
+  ...textarea
+}: TextareaFieldProps) {
+  const hintId = hint ? `${id}-hint` : undefined;
+  const errorId = error ? `${id}-error` : undefined;
+  const describedBy = error ? errorId : hintId;
+
+  return (
+    <div
+      className={`field ${mono ? "field--mono" : ""} ${error ? "field--error" : ""} ${className}`.trim()}
+    >
+      <label className="field__label mono" htmlFor={id} data-required={required || undefined}>
+        {label}
+      </label>
+      <div className="field__control field__control--area">
+        <textarea
+          {...textarea}
+          id={id}
+          className="field__input field__input--area"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          required={required}
+        />
+      </div>
+      {error ? (
+        <p className="field__error" id={errorId} role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p className="field__hint" id={hintId}>
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export interface CheckFieldProps {
+  id: string;
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  className?: string;
+}
+
+/** Styled checkbox row with a clear label and optional hint. */
+export function CheckField({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled = false,
+  className = "",
+}: CheckFieldProps) {
+  const hintId = hint ? `${id}-hint` : undefined;
+  return (
+    <div className={`check-field ${disabled ? "check-field--disabled" : ""} ${className}`.trim()}>
+      <input
+        id={id}
+        type="checkbox"
+        className="check-field__input"
+        checked={checked}
+        disabled={disabled}
+        aria-describedby={hintId}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <div className="check-field__text">
+        <label className="check-field__label" htmlFor={id}>
+          {label}
+        </label>
+        {hint ? (
+          <p className="check-field__hint" id={hintId}>
+            {hint}
+          </p>
+        ) : null}
+      </div>
     </div>
   );
 }

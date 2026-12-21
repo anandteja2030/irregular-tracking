@@ -19,6 +19,7 @@ import { MetricCard, MetricGrid } from "../components/MetricCard";
 import { StatusPill } from "../components/StatusPill";
 import { EmptyState, ErrorState, LoadingRows } from "../components/StateViews";
 import { LevelBadge, LevelMeter, Score } from "../components/SessionBits";
+import { SelectField } from "../components/Field";
 import { StudioIntake, type UploadState } from "../components/StudioIntake";
 import { LiveCameraPanel } from "../components/LiveCameraPanel";
 import { QuantumFlow } from "../components/quantum";
@@ -105,6 +106,7 @@ export function VideoStudioPage() {
   const [duplicateJobId, setDuplicateJobId] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(readStoredJob);
   const [starting, setStarting] = useState(false);
+  const [sceneProfileId, setSceneProfileId] = useState<string>("");
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<unknown>(null);
   const uploadAbort = useRef<AbortController | null>(null);
@@ -115,6 +117,12 @@ export function VideoStudioPage() {
 
   const sources = useResource(api.sources, { pollMs: 120_000 });
   const system = useResource(api.system, { pollMs: 60_000 });
+  const profiles = useResource(api.sceneProfiles, { pollMs: 60_000 });
+  const profileList = Array.isArray(profiles.data?.profiles)
+    ? profiles.data.profiles
+    : [];
+  const chosenProfile =
+    profileList.find((profile) => profile.profile_id === sceneProfileId) ?? null;
   const intakeLimits = useMemo<VideoIntakeLimits | undefined>(() => {
     if (!system.data?.limits) return undefined;
     return {
@@ -200,7 +208,9 @@ export function VideoStudioPage() {
       setDuplicateJobId(null);
       setCancelError(null);
       try {
-        const payload = await api.createJob(source);
+        const payload = await api.createJob(source, {
+          sceneProfileId: sceneProfileId || null,
+        });
         completedRef.current = null;
         setJobId(payload.job.job_id);
       } catch (error) {
@@ -213,7 +223,7 @@ export function VideoStudioPage() {
         setStarting(false);
       }
     },
-    [],
+    [sceneProfileId],
   );
 
   const cancelJob = async () => {
@@ -415,6 +425,34 @@ export function VideoStudioPage() {
         </p>
       </div>
 
+      <Panel
+        title="Camera scene profile"
+        sub="Optional. The selected camera's calibration gate applies to this run."
+        className="panel--flat"
+      >
+        <SelectField
+          id="studio-scene-profile"
+          label="Scene profile"
+          value={sceneProfileId}
+          onChange={(event) => setSceneProfileId(event.target.value)}
+          disabled={liveActive}
+        >
+          <option value="">No camera profile</option>
+          {(profiles.data?.profiles ?? []).map((profile) => (
+            <option key={profile.profile_id} value={profile.profile_id}>
+              {profile.name} · {profile.calibration.status.replace(/_/g, " ")}
+            </option>
+          ))}
+        </SelectField>
+        <p className="hint">
+          {!chosenProfile
+            ? "Without a profile the run keeps the original engine behaviour. Create one on Scene Profiles to bind this footage to a camera and limit conclusions until that camera is calibrated."
+            : chosenProfile.calibration.status === "calibrated"
+              ? `Calibration for ${chosenProfile.camera.camera_id} is complete, so Irregular conclusions are allowed.`
+              : `Calibration for ${chosenProfile.camera.camera_id} is ${chosenProfile.calibration.status.replace(/_/g, " ")}; conclusions are provisional and capped at Suspicious.`}
+        </p>
+      </Panel>
+
       <ol className="flow" aria-label="Studio workflow">
         {flow.map((step, index) => (
           <li
@@ -496,7 +534,11 @@ export function VideoStudioPage() {
       </div>
       ) : (
         <div className="studio-live">
-          <LiveCameraPanel onFinished={handleLiveFinished} onActiveChange={setLiveActive} />
+          <LiveCameraPanel
+            onFinished={handleLiveFinished}
+            onActiveChange={setLiveActive}
+            profileId={sceneProfileId || null}
+          />
 
           <div className="studio-live__rail">
             <Panel

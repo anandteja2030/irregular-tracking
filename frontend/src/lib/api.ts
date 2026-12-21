@@ -8,6 +8,10 @@
  * its own URL, headers or error handling.
  */
 import type {
+  AlertItem,
+  AlertList,
+  AlertReview,
+  AlertReviewStatus,
   AnomalyDetail,
   AnomalyList,
   ApiErrorEnvelope,
@@ -24,10 +28,23 @@ import type {
   LiveSession,
   LiveStopResult,
   MediaResponse,
+  MovementResponse,
   ObjectEvidenceResponse,
   ObservationItem,
   PurgeResponse,
+  CalibrationGate,
+  CalibrationHistoryItem,
+  CalibrationState,
+  SceneCalibrationStatus,
+  SceneProfile,
+  SceneProfileList,
+  SceneProfileResponse,
   SceneResponse,
+  SceneTemplateList,
+  CameraItem,
+  CameraKind,
+  CameraList,
+  OperationsPayload,
   SessionDetail,
   SessionList,
   SessionSummary,
@@ -42,10 +59,45 @@ import type {
   ZoneEvent,
   ZoneList,
   ReviewStatus,
+  AuthStatus,
+  AuthUser,
+  UserList,
+  AuditList,
+  Role,
+  EvaluationDatasetStatus,
+  EvaluationRun,
 } from "./types";
 
 const RAW_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 export const API_BASE = RAW_BASE.replace(/\/+$/, "");
+
+/** True when the console and the API live on different origins (for example
+ * a Vercel console calling a Render API). Then fetch/XHR must send cookies
+ * cross-site (`credentials: "include"`) and CORS must allow credentials. */
+export const CROSS_ORIGIN = (() => {
+  if (!/^https?:\/\//i.test(API_BASE)) return false;
+  if (typeof window === "undefined") return true;
+  try {
+    return new URL(API_BASE).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+})();
+
+/** CSRF token kept in memory from the auth status/login response.
+ *
+ * Same-origin deployments can also read the `nc_csrf` cookie. Cross-origin
+ * consoles cannot read a cookie set by the API host, so the token returned by
+ * the API is used instead. */
+let memoryCsrfToken: string | null = null;
+
+export function setCsrfToken(token: string | null): void {
+  memoryCsrfToken = token && token.trim() ? token : null;
+}
+
+function currentCsrfToken(): string | null {
+  return memoryCsrfToken ?? readCookie("nc_csrf");
+}
 
 /** Absolute URL for an API-served asset such as a preview JPEG.
  *
@@ -65,6 +117,15 @@ export function mediaUrl(path: string, base: string = API_BASE): string {
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+
+/** Read a non-HttpOnly cookie (the CSRF token) for the double-submit header. */
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const match = document.cookie.match(
+    new RegExp(`(?:^|; )${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]*)`),
+  );
+  return match ? decodeURIComponent(match[1]) : null;
+}
 
 export class ApiError extends Error {
   readonly status: number;
@@ -131,11 +192,20 @@ async function request<T>(
       ? AbortSignal.any([signal, budget])
       : budget;
 
+  const csrf = currentCsrfToken();
+  const mutating = method !== "GET";
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
       method,
-      headers: { Accept: "application/json", ...headers },
+      // Cookies carry the session; the CSRF header is the double-submit
+      // proof for a cookie-authenticated write. Bearer clients ignore both.
+      credentials: CROSS_ORIGIN ? "include" : "same-origin",
+      headers: {
+        Accept: "application/json",
+        ...(mutating && csrf ? { "X-CSRF-Token": csrf } : {}),
+        ...headers,
+      },
       body,
       signal: combined,
     });
@@ -159,7 +229,12 @@ async function request<T>(
     }
   }
 
-  if (!response.ok) throw errorFromPayload(response.status, payload, response.statusText);
+  if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/auth/")) {
+      window.dispatchEvent(new Event("nc:unauthorized"));
+    }
+    throw errorFromPayload(response.status, payload, response.statusText);
+  }
   if (payload === null) {
     throw new ApiError(
       response.status,
@@ -363,7 +438,12 @@ export function uploadVideo(
     const onAbort = () => xhr.abort();
 
     xhr.open("POST", `${API_BASE}/videos/upload`);
+    xhr.withCredentials = CROSS_ORIGIN;
     xhr.setRequestHeader("Accept", "application/json");
+    // Cookie sessions need the double-submit proof on every write, including
+    // this XHR upload (fetch adds it in `request`, XHR does not).
+    const csrf = currentCsrfToken();
+    if (csrf) xhr.setRequestHeader("X-CSRF-Token", csrf);
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {
         onProgress?.(Math.min(100, Math.round((100 * event.loaded) / event.total)));
@@ -408,6 +488,8 @@ export const api = {
   health: (signal?: AbortSignal) =>
     request<Health>("/health", { signal, timeoutMs: 6_000 }),
   system: (signal?: AbortSignal) => request<SystemStatus>("/system", { signal }),
+  status: (signal?: AbortSignal) =>
+    request<import("./types").OperatorStatus>("/status", { signal }),
   sources: (signal?: AbortSignal) =>
     request<SourcesResponse>("/sources", { signal, timeoutMs: 30_000 }),
   config: (signal?: AbortSignal) => request<EngineConfig>("/config", { signal }),
@@ -458,6 +540,11 @@ export const api = {
   trackTrajectory: (sessionId: string, trackId: number, signal?: AbortSignal) =>
     request<TrajectoryResponse>(
       `${sessionPath(sessionId)}/tracks/${trackId}/trajectory`,
+      { signal },
+    ),
+  trackMovement: (sessionId: string, trackId: number, signal?: AbortSignal) =>
+    request<MovementResponse>(
+      `${sessionPath(sessionId)}/tracks/${trackId}/movement`,
       { signal },
     ),
   trackObservations: (
@@ -523,6 +610,41 @@ export const api = {
       },
     ),
 
+  alerts: (
+    sessionId: string,
+    params: {
+      severity?: string;
+      status?: string;
+      review_status?: string;
+      limit?: number;
+      offset?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) => request<AlertList>(`${sessionPath(sessionId)}/alerts${queryString(params)}`, { signal }),
+  alertDetail: (sessionId: string, alertId: string, signal?: AbortSignal) =>
+    request<AlertItem>(
+      `${sessionPath(sessionId)}/alerts/${encodeURIComponent(alertId)}`,
+      { signal },
+    ),
+  reviewAlert: (
+    sessionId: string,
+    alertId: string,
+    body: { status: AlertReviewStatus; note?: string; reviewer?: string },
+    signal?: AbortSignal,
+  ) =>
+    request<{
+      alert_id: string;
+      review: AlertReview;
+      ai_classification: string;
+      severity: string | null;
+      alert: AlertItem;
+    }>(`${sessionPath(sessionId)}/alerts/${encodeURIComponent(alertId)}/review`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+
   /* --------------------------------------------------------------- zones */
   zones: (signal?: AbortSignal) =>
     request<ZoneList>("/zones", { signal }),
@@ -569,7 +691,12 @@ export const api = {
   uploadVideo,
   createJob: (
     source: { kind: "sample" | "upload"; ref: string },
-    options: { maxFrames?: number | null; signal?: AbortSignal } = {},
+    options: {
+      maxFrames?: number | null;
+      /** Stage 7: run under a camera profile so its calibration gate applies. */
+      sceneProfileId?: string | null;
+      signal?: AbortSignal;
+    } = {},
   ) =>
     request<{ job: JobSnapshot }>("/jobs", {
       method: "POST",
@@ -577,6 +704,9 @@ export const api = {
       body: JSON.stringify({
         source,
         max_frames: options.maxFrames ?? null,
+        ...(options.sceneProfileId
+          ? { scene_profile_id: options.sceneProfileId }
+          : {}),
       }),
       signal: options.signal,
     }),
@@ -612,17 +742,35 @@ export const api = {
     fetchSessionReport(sessionId, signal),
 
   /* ------------------------------------------------------- live camera */
-  liveStart: (signal?: AbortSignal) =>
+  liveStart: (profileId?: string | null, signal?: AbortSignal) =>
     request<{ session: LiveSession }>("/live/sessions", {
       method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile_id: profileId ?? null }),
       signal,
     }),
-  liveFrame: (liveId: string, frame: Blob, signal?: AbortSignal) => {
+  liveFrame: (
+    liveId: string,
+    frame: Blob,
+    options: {
+      /** Monotonic client frame number; a gap is reported, never hidden. */
+      frameSeq?: number;
+      /** Client capture time in epoch ms, used for real latency. */
+      capturedTsMs?: number;
+      signal?: AbortSignal;
+    } = {},
+  ) => {
     const form = new FormData();
     form.append("frame", frame, "frame.jpg");
+    if (typeof options.frameSeq === "number") {
+      form.append("frame_seq", String(options.frameSeq));
+    }
+    if (typeof options.capturedTsMs === "number") {
+      form.append("captured_ts_ms", String(options.capturedTsMs));
+    }
     return request<LiveFrame>(
       `/live/sessions/${encodeURIComponent(liveId)}/frames`,
-      { method: "POST", body: form, timeoutMs: 30_000, signal },
+      { method: "POST", body: form, timeoutMs: 30_000, signal: options.signal },
     );
   },
   liveStop: (liveId: string, signal?: AbortSignal) =>
@@ -630,6 +778,189 @@ export const api = {
       `/live/sessions/${encodeURIComponent(liveId)}/stop`,
       { method: "POST", timeoutMs: 60_000, signal },
     ),
+  /* --------------------------------------------------- cameras and operations */
+  cameras: (signal?: AbortSignal) => request<CameraList>("/cameras", { signal }),
+  camera: (cameraId: string, signal?: AbortSignal) =>
+    request<{ camera: CameraItem }>(`/cameras/${encodeURIComponent(cameraId)}`, {
+      signal,
+    }),
+  createCamera: (
+    body: {
+      camera_id: string;
+      label?: string | null;
+      location?: string | null;
+      kind?: CameraKind;
+      scene_profile_id?: string | null;
+      credential_ref?: string | null;
+      enabled?: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ camera: CameraItem }>("/cameras", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  updateCamera: (
+    cameraId: string,
+    body: {
+      label?: string | null;
+      location?: string | null;
+      kind?: CameraKind;
+      scene_profile_id?: string | null;
+      credential_ref?: string | null;
+      enabled?: boolean;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ camera: CameraItem }>(`/cameras/${encodeURIComponent(cameraId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  deleteCamera: (cameraId: string, signal?: AbortSignal) =>
+    request<{ deleted: boolean; camera_id: string }>(
+      `/cameras/${encodeURIComponent(cameraId)}`,
+      { method: "DELETE", signal },
+    ),
+  operations: (sessionId?: string | null, signal?: AbortSignal) =>
+    request<OperationsPayload>(
+      `/operations${queryString({ session: sessionId ?? undefined })}`,
+      { signal },
+    ),
+
+  /* -------------------------------------------- scene profiles & calibration */
+  sceneProfiles: (signal?: AbortSignal) =>
+    request<SceneProfileList>("/scenes", { signal }),
+  sceneTemplates: (signal?: AbortSignal) =>
+    request<SceneTemplateList>("/scenes/templates", { signal }),
+  sceneProfile: (profileId: string, signal?: AbortSignal) =>
+    request<SceneProfileResponse>(`/scenes/${encodeURIComponent(profileId)}`, {
+      signal,
+    }),
+  createSceneProfile: (
+    body: {
+      scene_type: string;
+      camera_id: string;
+      camera_label?: string;
+      location?: string;
+      name?: string | null;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<SceneProfileResponse>("/scenes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  updateSceneProfile: (
+    profileId: string,
+    body: Partial<SceneProfile> & { camera_label?: string },
+    signal?: AbortSignal,
+  ) =>
+    request<SceneProfileResponse>(`/scenes/${encodeURIComponent(profileId)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  deleteSceneProfile: (profileId: string, signal?: AbortSignal) =>
+    request<{ deleted: boolean; profile_id: string; note: string }>(
+      `/scenes/${encodeURIComponent(profileId)}`,
+      { method: "DELETE", signal },
+    ),
+  sceneCalibration: (profileId: string, signal?: AbortSignal) =>
+    request<SceneCalibrationStatus>(
+      `/scenes/${encodeURIComponent(profileId)}/calibration`,
+      { signal },
+    ),
+  sceneCalibrationHistory: (profileId: string, signal?: AbortSignal) =>
+    request<{
+      profile_id: string;
+      count: number;
+      versions: CalibrationHistoryItem[];
+    }>(`/scenes/${encodeURIComponent(profileId)}/calibration/history`, { signal }),
+  startSceneCalibration: (
+    profileId: string,
+    body: {
+      warmup_seconds?: number | null;
+      min_samples?: number | null;
+      min_tracks?: number | null;
+      note?: string | null;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<{
+      profile_id: string;
+      camera_id: string;
+      calibration: CalibrationState;
+      gate: CalibrationGate;
+    }>(`/scenes/${encodeURIComponent(profileId)}/calibration/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  addSceneCalibrationSamples: (
+    profileId: string,
+    body: {
+      samples: { speed_px_s: number; direction_deg?: number | null }[];
+      observed_seconds?: number | null;
+      track_ids?: string[] | null;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ calibration: CalibrationState; gate: CalibrationGate }>(
+      `/scenes/${encodeURIComponent(profileId)}/calibration/samples`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      },
+    ),
+  completeSceneCalibration: (profileId: string, signal?: AbortSignal) =>
+    request<{
+      calibration: CalibrationState;
+      gate: CalibrationGate;
+      already_complete: boolean;
+    }>(`/scenes/${encodeURIComponent(profileId)}/calibration/complete`, {
+      method: "POST",
+      signal,
+    }),
+  resetSceneCalibration: (
+    profileId: string,
+    body: { reason?: string } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<{ calibration: CalibrationState; gate: CalibrationGate }>(
+      `/scenes/${encodeURIComponent(profileId)}/calibration/reset`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+      },
+    ),
+  importSceneCalibration: (
+    profileId: string,
+    body: { session_id: string; confirm_camera: boolean; note?: string | null },
+    signal?: AbortSignal,
+  ) =>
+    request<{
+      calibration: CalibrationState;
+      gate: CalibrationGate;
+      source_session: string;
+    }>(`/scenes/${encodeURIComponent(profileId)}/calibration/import-session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+
   /** Erase every persisted session and in-memory artifact. Irreversible. */
   purgeAll: (signal?: AbortSignal) =>
     request<PurgeResponse>("/admin/reset", {
@@ -643,6 +974,117 @@ export const api = {
       `/live/sessions/${encodeURIComponent(liveId)}/cancel`,
       { method: "POST", signal },
     ),
+
+  /* ------------------------------------------------- authentication (11) */
+  authStatus: (signal?: AbortSignal) =>
+    request<AuthStatus>("/auth/status", { signal }),
+  login: (username: string, password: string, signal?: AbortSignal) =>
+    request<AuthStatus & { user: AuthUser }>("/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+      signal,
+    }),
+  logout: (signal?: AbortSignal) =>
+    request<{ ok: boolean; revoked: boolean }>("/auth/logout", {
+      method: "POST",
+      signal,
+    }),
+  me: (signal?: AbortSignal) => request<AuthStatus>("/auth/me", { signal }),
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+    signal?: AbortSignal,
+  ) =>
+    request<{ ok: boolean; user: AuthUser; permissions: string[] }>(
+      "/auth/change-password",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+        signal,
+      },
+    ),
+  users: (signal?: AbortSignal) => request<UserList>("/users", { signal }),
+  createUser: (
+    body: {
+      username: string;
+      password: string;
+      role: Role;
+      display_name?: string | null;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ user: AuthUser }>("/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  updateUser: (
+    username: string,
+    body: {
+      role?: Role;
+      display_name?: string | null;
+      active?: boolean;
+      password?: string;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ user: AuthUser }>(`/users/${encodeURIComponent(username)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    }),
+  deleteUser: (username: string, signal?: AbortSignal) =>
+    request<{ ok: boolean; deleted: string }>(
+      `/users/${encodeURIComponent(username)}`,
+      { method: "DELETE", signal },
+    ),
+  revokeUserSessions: (username: string, signal?: AbortSignal) =>
+    request<{ ok: boolean; revoked: number }>(
+      `/users/${encodeURIComponent(username)}/revoke-sessions`,
+      { method: "POST", signal },
+    ),
+  audit: (params: { limit?: number; offset?: number } = {}, signal?: AbortSignal) =>
+    request<AuditList>(`/audit${queryString(params)}`, { signal }),
+
+  /* ---------------------------------------------- evaluation datasets (12) */
+  evaluationDatasets: (signal?: AbortSignal) =>
+    request<EvaluationDatasetStatus>("/evaluation/datasets", { signal }),
+  evaluationRuns: (
+    params: { dataset_id?: string; limit?: number } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<{ count: number; runs: EvaluationRun[]; note: string }>(
+      `/evaluation/runs${queryString(params)}`,
+      { signal },
+    ),
+  evaluationRun: (runId: string, signal?: AbortSignal) =>
+    request<{ run: EvaluationRun }>(
+      `/evaluation/runs/${encodeURIComponent(runId)}`,
+      { signal },
+    ),
+  runBenchmark: (
+    body: {
+      manifest_path?: string | null;
+      allow_non_test?: boolean;
+      max_frames?: number | null;
+      iou_threshold?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) =>
+    request<{ run: EvaluationRun }>("/evaluation/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      timeoutMs: 600_000,
+      signal,
+    }),
 };
 
 export function describeError(error: unknown): string {

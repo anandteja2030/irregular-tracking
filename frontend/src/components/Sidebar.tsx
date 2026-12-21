@@ -1,12 +1,17 @@
 import { NavLink } from "react-router-dom";
 import { NAV_ITEMS } from "../app/navigation";
 import { useApiHealth, apiPhase } from "../app/ApiHealthProvider";
+import { useAuth } from "../app/AuthProvider";
 import { BrandMark } from "./BrandMark";
 import { DatabaseIcon } from "../components/icons";
 
 export function Sidebar() {
   const health = useApiHealth();
   const phase = apiPhase(health);
+  const { can } = useAuth();
+  const items = NAV_ITEMS.filter(
+    (item) => !item.permissions || item.permissions.some((permission) => can(permission)),
+  );
 
   const statusLabel =
     phase === "online" ? "API LINKED" : phase === "offline" ? "API OFFLINE" : "LINKING";
@@ -34,7 +39,7 @@ export function Sidebar() {
       </div>
 
       <nav className="rail__nav" aria-label="Primary">
-        {NAV_ITEMS.map((item) => (
+        {items.map((item) => (
           <NavLink
             key={item.id}
             to={item.path}

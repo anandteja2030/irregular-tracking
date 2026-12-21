@@ -4988,6 +4988,16 @@ button:focus-visible,
   box-shadow: 0 0 28px -8px rgba(79, 227, 255, 1), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
+/* The final primary surface is translucent, so keep its label light and legible. */
+.btn.btn--primary {
+  color: var(--ink-100);
+  font-weight: 600;
+}
+
+.btn.btn--primary:hover {
+  color: #ffffff;
+}
+
 /* Metric cards read as monitor tiles: cyan corner tick + hairline frame. */
 .metric-card {
   border-radius: 8px;

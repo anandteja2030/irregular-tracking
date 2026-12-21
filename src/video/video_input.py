@@ -24,6 +24,10 @@ class VideoFrame:
     index: int           # 0-based counter of frames consumed from this source
     bgr: np.ndarray      # original-resolution BGR image
     fps: float           # reported or overridden fps; FeatureConfig uses this
+    # Presentation time of this frame in seconds, when the capture reports it.
+    # None means the source has no usable timestamps; downstream code then uses
+    # frame index / fps and says so.
+    ts_s: float | None = None
 
 
 class VideoSource:
@@ -47,6 +51,7 @@ class VideoSource:
         self._iter: Iterator[np.ndarray] | None = None
         self._cap: cv2.VideoCapture | None = None
         self.frame_index = -1
+        self._last_ts: float | None = None
         self._fps = float(load_config().features.fps_default)
 
     # ------------------------------------------------------------------ open
@@ -86,6 +91,17 @@ class VideoSource:
         if self._cap is None and self._iter is None:
             self._open()
         while True:
+            # The container position is the real capture time of the frame that
+            # is about to be read. Read it before `read()` because some backends
+            # advance the position during decoding.
+            ts_s = None
+            if self._cap is not None:
+                pos_ms = self._cap.get(cv2.CAP_PROP_POS_MSEC)
+                if pos_ms and pos_ms > 0:
+                    candidate = float(pos_ms) / 1000.0
+                    if self._last_ts is None or candidate > self._last_ts + 1e-6:
+                        ts_s = candidate
+                        self._last_ts = candidate
             frame = self._read_one()
             if frame is None:
                 if self.loop and self._cap is not None:
@@ -100,7 +116,8 @@ class VideoSource:
                     frame, (tw, th),
                     interpolation=cv2.INTER_AREA if (tw * th) < (frame.shape[0] * frame.shape[1]) else cv2.INTER_NEAREST,
                 )
-            yield VideoFrame(index=self.frame_index, bgr=frame, fps=self._fps)
+            yield VideoFrame(index=self.frame_index, bgr=frame, fps=self._fps,
+                             ts_s=ts_s)
 
     def _read_one(self) -> np.ndarray | None:
         if self._cap is not None:

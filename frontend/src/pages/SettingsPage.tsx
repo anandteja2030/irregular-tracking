@@ -168,6 +168,7 @@ async function loadJobActivity(signal?: AbortSignal): Promise<JobActivity> {
 export function SettingsPage() {
   const sessionState = useSession();
   const activity = useResource(loadJobActivity, { pollMs: 15_000 });
+  const system = useResource(api.system);
 
   const [purgeArmed, setPurgeArmed] = useState(false);
   const [purging, setPurging] = useState(false);
@@ -325,6 +326,58 @@ export function SettingsPage() {
           meta="end-to-end"
           description="How a frame travels from the browser to a verdict and back to the dashboard. Every stage below runs in this repository."
         />
+
+        <Panel
+          title="Detector classes"
+          sub="what the model really supports · what this deployment tracks"
+          foot={
+            <>
+              <span className="dot" />
+              An uncertain detection keeps its real score and an unknown class. No specialised label is invented.
+            </>
+          }
+        >
+          {system.status === "error" ? (
+            <p className="note-line note-line--danger">Detector capability is unavailable.</p>
+          ) : !system.data?.detector ? (
+            <p className="hint hint--flush">Reading detector capability…</p>
+          ) : (
+            <div className="stack gap-14">
+              <div className="rows rows--tight">
+                <div className="row">
+                  <span className="row__key">Model</span>
+                  <span className="row__value mono">{system.data.detector.model}</span>
+                </div>
+                <div className="row">
+                  <span className="row__key">Available</span>
+                  <span className="row__value mono">
+                    {system.data.detector.available ? "yes" : `no · ${system.data.detector.unavailable_reason ?? "reason not reported"}`}
+                  </span>
+                </div>
+                <div className="row">
+                  <span className="row__key">Supported classes</span>
+                  <span className="row__value mono">
+                    {formatNumber(system.data.detector.supported_classes?.length ?? system.data.detector.classes.length)} from the model file
+                  </span>
+                </div>
+                <div className="row">
+                  <span className="row__key">Confidence / uncertain floor</span>
+                  <span className="row__value mono">
+                    {system.data.detector.confidence} / {system.data.detector.uncertain_confidence ?? "—"}
+                  </span>
+                </div>
+              </div>
+              <div className="cluster" aria-label="Tracker allow-list">
+                {(system.data.detector.allowed_classes ?? system.data.detector.classes).map((name) => (
+                  <span className="tag" key={name}>{name}</span>
+                ))}
+              </div>
+              <p className="hint hint--flush">
+                {system.data.detector.classes_note} {system.data.detector.uncertain_note}
+              </p>
+            </div>
+          )}
+        </Panel>
 
         <Panel
           title="Processing pipeline"

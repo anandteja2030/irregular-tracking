@@ -13,10 +13,51 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = PROJECT_ROOT / "data"
 SAMPLES_DIR = PROJECT_ROOT / "samples"
-OUTPUT_DIR = PROJECT_ROOT / "output"
-DB_PATH = DATA_DIR / "app_data.db"
+
+
+def _data_dir() -> Path:
+    """Writable data directory. On Render set NEURAL_DATA_DIR to the disk."""
+    raw = os.environ.get("NEURAL_DATA_DIR", "").strip()
+    return Path(raw) if raw else PROJECT_ROOT / "data"
+
+
+def _resolve_db_path(data_dir: Path) -> Path:
+    """SQLite database path.
+
+    Accepted environment variables (first match wins):
+      * ``NEURAL_DB_PATH`` - plain filesystem path;
+      * ``DATABASE_URL``   - ``sqlite:///relative.db`` or
+        ``sqlite:////absolute/path.db`` or a plain path.
+
+    A PostgreSQL URL is refused with a clear error: this build uses SQLite
+    only (see docs/STAGE_15_DEPLOYMENT.md).
+    """
+    raw = (os.environ.get("NEURAL_DB_PATH", "").strip()
+           or os.environ.get("DATABASE_URL", "").strip())
+    if not raw:
+        return data_dir / "app_data.db"
+    lowered = raw.lower()
+    if lowered.startswith(("postgres://", "postgresql://", "postgresql+")):
+        raise RuntimeError(
+            "DATABASE_URL points to PostgreSQL, but this build supports SQLite "
+            "only. Use a sqlite:/// URL (or NEURAL_DB_PATH) on a persistent "
+            "disk, or see docs/STAGE_15_DEPLOYMENT.md.")
+    if lowered.startswith("sqlite:///"):
+        path = raw[len("sqlite:///"):]
+        # sqlite:////abs/path -> /abs/path ; sqlite:///rel.db -> rel.db
+        return Path(path) if path.startswith("/") else Path(path)
+    if lowered.startswith("sqlite:"):
+        raise RuntimeError(
+            "Use sqlite:///relative.db or sqlite:////absolute/path.db in "
+            "DATABASE_URL.")
+    return Path(raw)
+
+
+DATA_DIR = _data_dir()
+OUTPUT_DIR = Path(os.environ.get("NEURAL_OUTPUT_DIR", "").strip()
+                  or PROJECT_ROOT / "output")
+DB_PATH = _resolve_db_path(DATA_DIR)
 
 
 @dataclass
@@ -60,11 +101,21 @@ class DetectorConfig:
     traffic lights) is dropped instead of becoming a track.
     """
     enabled: bool = True
-    model_dir: Path = PROJECT_ROOT / "models"
+    # Model directory. Override with MODEL_PATH (or MODEL_DIR) when the
+    # weights live on a different path; the three file names below are read
+    # from inside it. Default: <project>/models (shipped in the image).
+    model_dir: Path = field(default_factory=lambda: Path(
+        os.environ.get("MODEL_PATH", "").strip()
+        or os.environ.get("MODEL_DIR", "").strip()
+        or str(PROJECT_ROOT / "models")))
     weights: str = "yolov4-tiny.weights"
     config_file: str = "yolov4-tiny.cfg"
     names_file: str = "coco.names"
-    confidence: float = 0.25       # minimum detector confidence
+    confidence: float = 0.25       # minimum confident detector score
+    # Detections between this floor and `confidence` are kept as uncertain
+    # observations with an unknown class and their real score. Below the floor
+    # they are discarded. This preserves weak objects without inventing names.
+    uncertain_confidence: float = 0.15
     nms_iou: float = 0.45          # overlap above this merges duplicate boxes
     input_size: int = 512          # network input resolution (multiple of 32)
     min_box_px: int = 16           # reject boxes smaller than this per side
@@ -77,7 +128,7 @@ class DetectorConfig:
     # a class nobody asked for. Set this to an empty tuple to track every one of
     # the 80 COCO names again.
     classes: tuple = ("person", "backpack", "handbag", "suitcase", "umbrella",
-                      "chair", "bench", "car", "truck", "bus", "motorcycle",
+                      "chair", "bench", "car", "truck", "bus", "motorbike",
                       "bicycle")
 
 
@@ -96,12 +147,75 @@ class TrackingConfig:
     position_gate_px: float = 120.0
     kalman_process_noise: float = 2.0
     kalman_measurement_noise: float = 12.0
+    # ByteTrack-style two-stage association: confident detections first, then
+    # weak detections against the tracks still unmatched.
+    high_confidence_threshold: float = 0.45
+    low_confidence_threshold: float = 0.15
+    # Appearance re-identification after a short loss. This is only used when
+    # a real appearance descriptor exists (never for a blank crop).
+    reid_max_gap_frames: int = 45
+    reid_position_factor: float = 2.0
+    reid_appearance_max: float = 0.35
+    appearance_weight: float = 25.0
 
 
 @dataclass
 class FeatureConfig:
     fps_default: float = 30.0       # used when a source has no fps metadata
     traj_min_positions: int = 5     # minimum positions before trajectory stats
+
+
+@dataclass
+class MovementConfig:
+    """Stage 4 movement intelligence thresholds.
+
+    All distances are pixels and all speeds are pixels per second, because a
+    camera is not geometrically calibrated. Time comes from the actual frame
+    timestamps when the source provides them, else from frame index / fps.
+    """
+    speed_window_s: float = 0.20        # displacement window for one speed sample
+    speed_smoothing_s: float = 0.15     # time constant of the speed EMA
+    heading_window_s: float = 0.25      # displacement window for one heading sample
+    heading_smoothing_s: float = 0.20   # time constant of the heading EMA
+
+    moving_speed_px_s: float = 8.0      # above this the object is moving
+    stop_speed_px_s: float = 5.0        # at or below this the object is stopped
+    sudden_stop_min_speed_px_s: float = 40.0
+    sudden_stop_lookback_s: float = 4.0
+    sudden_stop_persist_s: float = 0.50  # stop must last this long to count
+
+    direction_change_deg: float = 45.0
+    direction_change_cooldown_s: float = 0.60
+    erratic_turn_rate_deg_s: float = 150.0
+    erratic_min_seconds: float = 1.5
+
+    repeated_segment_s: float = 1.5     # time window of one compared path leg
+    repeated_min_leg_px: float = 30.0
+    repeated_similarity_px: float = 18.0  # mean path distance for a match
+    repeated_min_gap_s: float = 1.0     # legs must be separated in time
+    repeated_min_cycles: int = 1  # one similar earlier leg is one repeat
+
+    back_forth_amplitude_px: float = 20.0
+    back_forth_min_reversals: int = 2
+
+    circular_min_turn_deg: float = 300.0
+    circular_max_closure: float = 0.60   # net / path; a loop returns near its start
+    circular_min_radius_px: float = 8.0
+
+    loiter_seconds: float = 3.0
+    loiter_stationary_factor: float = 1.5  # net move < factor x object size
+    long_stationary_s: float = 5.0
+
+    proximity_px: float = 60.0
+    proximity_min_seconds: float = 0.5
+
+    group_radius_px: float = 150.0
+    group_heading_tolerance_deg: float = 30.0
+    group_speed_ratio: float = 0.5       # slower / faster must be within this
+    group_min_seconds: float = 0.5
+
+    point_buffer: int = 1800            # per-track points retained for analysis
+    speed_buffer: int = 1800
 
 
 @dataclass
@@ -171,6 +285,7 @@ class Settings:
     shape: ShapeDetectionConfig = field(default_factory=ShapeDetectionConfig)
     tracking: TrackingConfig = field(default_factory=TrackingConfig)
     features: FeatureConfig = field(default_factory=FeatureConfig)
+    movement: MovementConfig = field(default_factory=MovementConfig)
     calibration: CalibrationConfig = field(default_factory=CalibrationConfig)
     anomaly: AnomalyConfig = field(default_factory=AnomalyConfig)
     dashboard: DashboardConfig = field(default_factory=DashboardConfig)
@@ -181,9 +296,13 @@ class Settings:
 # Global singleton; tests import and mutate in place.
 SETTINGS = Settings()
 
-# Ensure writable data/output dirs exist.
+# Ensure writable data/output dirs exist (including a custom DB location).
 os.makedirs(DATA_DIR, exist_ok=True)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+try:
+    os.makedirs(DB_PATH.parent, exist_ok=True)
+except OSError:
+    pass
 
 
 def load_config() -> Settings:

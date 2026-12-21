@@ -197,11 +197,17 @@ def clear_all() -> int:
     return removed
 
 
-def cleanup_stale(active_refs: Iterable[str] | None = None) -> int:
-    """Delete upload files past their TTL that no active job still needs."""
+def cleanup_stale(active_refs: Iterable[str] | None = None,
+                  min_age_s: float | None = None) -> int:
+    """Delete upload files past their TTL that no active job still needs.
+
+    `min_age_s` overrides the API TTL for the explicit retention endpoint, so
+    video retention is configurable without changing the upload guard.
+    """
     keep = set(active_refs or ())
     directory = upload_dir()
-    cutoff = time.time() - settings.upload_ttl_s
+    ttl = settings.upload_ttl_s if min_age_s is None else max(0.0, min_age_s)
+    cutoff = time.time() - ttl
     removed = 0
     try:
         candidates = list(directory.iterdir())

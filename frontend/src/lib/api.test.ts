@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { api, ApiError, downloadSessionExport, mediaUrl } from "./api";
+import { api, ApiError, downloadSessionExport, mediaUrl, setCsrfToken } from "./api";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -225,5 +225,23 @@ describe("query building", () => {
     await api.sessions({ limit: 100 });
 
     expect(String(fetchMock.mock.calls[0][0])).toBe("/api/v1/sessions?limit=100");
+  });
+});
+
+describe("cross-origin CSRF token", () => {
+  it("sends the in-memory CSRF token on writes (readable by a cross-origin console)", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    setCsrfToken("csrf-from-api");
+    try {
+      await api.logout();
+    } catch {
+      // response shape is irrelevant here; the request headers are the subject
+    }
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    const headers = init.headers as Record<string, string>;
+    expect(headers["X-CSRF-Token"]).toBe("csrf-from-api");
+    expect(init.credentials).toBe("same-origin");
+    setCsrfToken(null);
   });
 });

@@ -87,6 +87,22 @@ def purge_all() -> dict:
     store.clear()
     jobs.manager.clear_finished()
     removed_uploads = uploads.clear_all()
+    # Scene profiles and their calibration are camera configuration, not
+    # observations: they survive a results purge. Only the per-session bindings
+    # are deleted, because those sessions no longer exist.
+    from src.scenes import store as scene_store
+    bindings = 0
+    if db_path.is_file():
+        conn = sqlite3.connect(db_path, timeout=15.0)
+        try:
+            if _table_exists(conn, "session_scene_bindings"):
+                bindings = int(conn.execute(
+                    "SELECT COUNT(*) FROM session_scene_bindings"
+                ).fetchone()[0] or 0)
+                conn.execute("DELETE FROM session_scene_bindings")
+                conn.commit()
+        finally:
+            conn.close()
 
     return {
         "sessions": len(sessions),
@@ -96,6 +112,7 @@ def purge_all() -> dict:
         "calibration": removed["calibration_snapshots"],
         "labels": removed["ground_truth"],
         "runs": removed["run_stats"],
+        "scene_bindings": bindings,
         "artifacts": artifacts,
         "uploads": removed_uploads,
         "live_cancelled": live_cancelled,

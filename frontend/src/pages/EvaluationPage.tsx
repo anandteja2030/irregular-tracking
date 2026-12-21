@@ -9,13 +9,13 @@ import { Panel } from "../components/Panel";
 import { MetricCard, MetricGrid } from "../components/MetricCard";
 import { SectionHeader } from "../components/SectionHeader";
 import { LabelStudio } from "../components/LabelStudio";
+import { BenchmarkPanel } from "../components/BenchmarkPanel";
 import { ReportGuide } from "../components/ReportGuide";
 import { SessionReport } from "../components/SessionReport";
 import { ResultsDashboard } from "../components/ResultsDashboard";
 import { StatusPill, type StatusTone } from "../components/StatusPill";
 import { EmptyState, ErrorState, LoadingRows } from "../components/StateViews";
 import { BarList } from "../components/charts";
-import { QuantumHero } from "../components/quantum";
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -97,6 +97,108 @@ function downloadMessage(kind: SessionDownloadKind, file: { blob: Blob; rowCount
   return `Downloaded CSV · ${size}`;
 }
 
+/** Server-rendered report and CSV downloads for the selected run.
+ *
+ * Rendered beside the scoring view and again above the report document so a
+ * reader never has to switch views to save what they are looking at. */
+function ReportExportsPanel({
+  sessionId,
+  sessionName,
+  observations,
+  downloads,
+  onDownload,
+  className = "",
+}: {
+  sessionId: string | null;
+  sessionName?: string;
+  observations?: number;
+  downloads: DownloadMap;
+  onDownload: (kind: SessionDownloadKind) => void;
+  className?: string;
+}) {
+  return (
+    <Panel
+      title="Report exports"
+      sub={sessionName ?? "per session"}
+      actions={<span className="tag mono">server-rendered</span>}
+      className={className}
+    >
+      {!sessionId ? (
+        <p className="note-line">
+          <span className="dot dot--warn" />
+          Exports are served per session; select one to enable these downloads.
+        </p>
+      ) : (
+        <div className="eval-exports">
+          {(["events", "tracks", "report"] as const).map((kind) => {
+            const meta = DOWNLOAD_META[kind];
+            const feedback = downloads[kind];
+            const loading = feedback.status === "loading";
+            return (
+              <div className="eval-download" key={kind}>
+                <button
+                  type="button"
+                  className="export-row export-row--button"
+                  onClick={() => onDownload(kind)}
+                  disabled={loading}
+                  aria-label={loading ? `Preparing ${meta.title} download` : `Download ${meta.title}`}
+                >
+                  <span className="export-row__glyph mono">{meta.glyph}</span>
+                  <span className="export-row__text">
+                    <span className="export-row__title">{meta.title}</span>
+                    <span
+                      className={`export-row__meta ${
+                        feedback.status === "success" ? "export-row__meta--success" : ""
+                      }`}
+                      aria-live="polite"
+                    >
+                      {feedback.status === "success" ? feedback.message : meta.meta}
+                    </span>
+                  </span>
+                  <span
+                    className={`pill ${
+                      feedback.status === "success"
+                        ? "pill--ok"
+                        : feedback.status === "error"
+                          ? "pill--bad"
+                          : "pill--accent"
+                    }`}
+                  >
+                    {loading
+                      ? "preparing"
+                      : feedback.status === "success"
+                        ? "saved"
+                        : feedback.status === "error"
+                          ? "retry"
+                          : "download"}
+                  </span>
+                  <span className="export-row__arrow" aria-hidden="true">
+                    <ArrowRightIcon width={13} height={13} />
+                  </span>
+                </button>
+                {feedback.status === "error" && (
+                  <p className="eval-download__error" role="alert">
+                    {feedback.message}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+          {observations === 0 && (
+            <p className="note-line note-line--wrap">
+              <span className="dot dot--warn" />
+              <span>
+                This session has no observations. Its CSV exports will contain
+                headers only, and the report will state that the run is empty.
+              </span>
+            </p>
+          )}
+        </div>
+      )}
+    </Panel>
+  );
+}
+
 /** Measured ROC curve drawn from the API's ranked operating points.
  *
  * The plot keeps a true 1:1 axis ratio — stretching a square flattens the
@@ -150,7 +252,7 @@ function RocPanel({
       </div>
       <svg
         className="eval-roc__plot"
-        viewBox="-17 -7 124 130"
+        viewBox="0 0 140 140"
         role="img"
         aria-label={`ROC curve, AUC ${formatMetric(auc)}`}
       >
@@ -160,57 +262,60 @@ function RocPanel({
             <stop className="eval-roc__area-bottom" offset="100%" />
           </linearGradient>
         </defs>
-        <g className="eval-roc__grid" aria-hidden="true">
-          {ticks.map((tick) => (
-            <line key={`v${tick}`} x1={tick * 100} x2={tick * 100} y1={0} y2={100} />
-          ))}
-          {ticks.map((tick) => (
-            <line key={`h${tick}`} x1={0} x2={100} y1={tick * 100} y2={tick * 100} />
-          ))}
-        </g>
-        <path className="eval-roc__area" d={area} />
-        <line x1="0" y1="100" x2="100" y2="0" className="eval-roc__chance" />
-        <polyline points={polyline} pathLength={1} className="eval-roc__line" />
-        {marker && (
-          <g className="eval-roc__marker" aria-hidden="true">
-            <line
-              x1={marker.fpr * 100}
-              x2={marker.fpr * 100}
-              y1={(1 - marker.tpr) * 100}
-              y2={100}
-            />
-            <line
-              x1={0}
-              x2={marker.fpr * 100}
-              y1={(1 - marker.tpr) * 100}
-              y2={(1 - marker.tpr) * 100}
-            />
-            <circle cx={marker.fpr * 100} cy={(1 - marker.tpr) * 100} r={2.4} />
+        {/* Keep every label inside the viewBox so narrow screens do not clip the axes. */}
+        <g transform="translate(24 8)">
+          <g className="eval-roc__grid" aria-hidden="true">
+            {ticks.map((tick) => (
+              <line key={`v${tick}`} x1={tick * 100} x2={tick * 100} y1={0} y2={100} />
+            ))}
+            {ticks.map((tick) => (
+              <line key={`h${tick}`} x1={0} x2={100} y1={tick * 100} y2={tick * 100} />
+            ))}
           </g>
-        )}
-        <g className="eval-roc__ticks" aria-hidden="true">
-          {ticks.map((tick) => (
-            <text key={`tx${tick}`} x={tick * 100} y={109} textAnchor="middle">
-              {tickLabel(tick)}
+          <path className="eval-roc__area" d={area} />
+          <line x1="0" y1="100" x2="100" y2="0" className="eval-roc__chance" />
+          <polyline points={polyline} pathLength={1} className="eval-roc__line" />
+          {marker && (
+            <g className="eval-roc__marker" aria-hidden="true">
+              <line
+                x1={marker.fpr * 100}
+                x2={marker.fpr * 100}
+                y1={(1 - marker.tpr) * 100}
+                y2={100}
+              />
+              <line
+                x1={0}
+                x2={marker.fpr * 100}
+                y1={(1 - marker.tpr) * 100}
+                y2={(1 - marker.tpr) * 100}
+              />
+              <circle cx={marker.fpr * 100} cy={(1 - marker.tpr) * 100} r={2.4} />
+            </g>
+          )}
+          <g className="eval-roc__ticks" aria-hidden="true">
+            {ticks.map((tick) => (
+              <text key={`tx${tick}`} x={tick * 100} y={109} textAnchor="middle">
+                {tickLabel(tick)}
+              </text>
+            ))}
+            {ticks.map((tick) => (
+              <text key={`ty${tick}`} x={-4} y={100 - tick * 100} dy="1.7" textAnchor="end">
+                {tickLabel(tick)}
+              </text>
+            ))}
+            <text className="eval-roc__axis-title" x={50} y={118.5} textAnchor="middle">
+              false positive rate
             </text>
-          ))}
-          {ticks.map((tick) => (
-            <text key={`ty${tick}`} x={-4} y={100 - tick * 100} dy="1.7" textAnchor="end">
-              {tickLabel(tick)}
+            <text
+              className="eval-roc__axis-title"
+              x={-12.5}
+              y={50}
+              textAnchor="middle"
+              transform="rotate(-90 -12.5 50)"
+            >
+              true positive rate
             </text>
-          ))}
-          <text className="eval-roc__axis-title" x={50} y={118.5} textAnchor="middle">
-            false positive rate
-          </text>
-          <text
-            className="eval-roc__axis-title"
-            x={-12.5}
-            y={50}
-            textAnchor="middle"
-            transform="rotate(-90 -12.5 50)"
-          >
-            true positive rate
-          </text>
+          </g>
         </g>
       </svg>
       <div className="eval-roc__foot mono">
@@ -806,29 +911,6 @@ export function EvaluationPage() {
         lede="Object verdicts and agreement scores for the selected run."
         aside={
           <div className="eval-aside">
-            <label className="session-select eval-session-select">
-              <span className="session-select__label">Session</span>
-              <select
-                className="session-select__control"
-                aria-label="Evaluation session"
-                value={selectedId ?? ""}
-                onChange={(event) => select(event.target.value)}
-                disabled={sessions.length === 0}
-              >
-                {sessions.length === 0 ? (
-                  <option value="">No persisted sessions</option>
-                ) : (
-                  sessions.map((session) => (
-                    <option value={session.session} key={session.session}>
-                      {session.session} ·{" "}
-                      {session.counts.labels > 0
-                        ? `${formatNumber(session.counts.labels)} labels`
-                        : "no labels"}
-                    </option>
-                  ))
-                )}
-              </select>
-            </label>
             <StatusPill tone={pill.tone} icon={<EvaluationIcon width={11} height={11} />}>
               {pill.label}
             </StatusPill>
@@ -836,46 +918,64 @@ export function EvaluationPage() {
         }
       />
 
-      {view === "agreement" ? (
-      <QuantumHero
-        kicker="Ground truth · measurement integrity"
-        title={
-          <>
-            Agreement is a <em>measurement</em>
-          </>
-        }
-        description="Scores come only from curated labels matched to persisted observations. An unlabelled or single-class run is reported as unscoreable, never as zero."
-        status={pill.label}
-        metrics={[
-          {
-            label: "Observations",
-            value: formatNumber(data?.total_observations ?? selected?.counts.observations),
-            hint: "in this session",
-          },
-          {
-            label: "Labels matched",
-            value: formatNumber(data?.labeled_observations),
-            hint: `${formatNumber(labelTotal(data))} stored`,
-            tone: "accent",
-          },
-          {
-            label: "Coverage",
-            value:
-              data?.coverage === null || data?.coverage === undefined
+      <section className="eval-toolbar" aria-label="Evaluation controls">
+        <label className="field eval-session-field">
+          <span className="field__label mono">Session</span>
+          <div className="field__control">
+            <select
+              className="field__input field__input--select"
+              aria-label="Evaluation session"
+              value={selectedId ?? ""}
+              onChange={(event) => select(event.target.value)}
+              disabled={sessions.length === 0}
+            >
+              {sessions.length === 0 ? (
+                <option value="">No persisted sessions</option>
+              ) : (
+                sessions.map((session) => (
+                  <option value={session.session} key={session.session}>
+                    {session.session} ·{" "}
+                    {session.counts.labels > 0
+                      ? `${formatNumber(session.counts.labels)} labels`
+                      : "no labels"}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
+        </label>
+
+        <dl className="eval-summary" aria-label="Run summary">
+          <div className="eval-summary__item">
+            <dt className="eval-summary__label mono">Observations</dt>
+            <dd className="eval-summary__value mono">
+              {formatNumber(data?.total_observations ?? selected?.counts.observations)}
+            </dd>
+          </div>
+          <div className="eval-summary__item">
+            <dt className="eval-summary__label mono">Labels matched</dt>
+            <dd className="eval-summary__value mono">
+              {formatNumber(data?.labeled_observations)}
+            </dd>
+          </div>
+          <div className="eval-summary__item">
+            <dt className="eval-summary__label mono">Coverage</dt>
+            <dd className="eval-summary__value mono">
+              {data?.coverage === null || data?.coverage === undefined
                 ? "—"
-                : `${Math.round(data.coverage * 100)}%`,
-            hint: "labelled share (rounded)",
-            tone: "warn",
-          },
-          {
-            label: "Predicted positive",
-            value: formatNumber(data?.predicted_positive),
-            hint: data?.positive_rule ?? "Suspicious + Irregular",
-          },
-          {
-            label: "Score state",
-            value:
-              state === "ready"
+                : `${Math.round(data.coverage * 100)}%`}
+            </dd>
+          </div>
+          <div className="eval-summary__item">
+            <dt className="eval-summary__label mono">Predicted positive</dt>
+            <dd className="eval-summary__value mono">
+              {formatNumber(data?.predicted_positive)}
+            </dd>
+          </div>
+          <div className="eval-summary__item">
+            <dt className="eval-summary__label mono">Score state</dt>
+            <dd className="eval-summary__value mono">
+              {state === "ready"
                 ? "scored"
                 : state === "insufficient"
                   ? "single class"
@@ -883,13 +983,11 @@ export function EvaluationPage() {
                     ? "unlabelled"
                     : state === "metrics_missing"
                       ? "metrics missing"
-                      : "—",
-            hint: "never invented",
-            tone: state === "ready" ? "normal" : "bad",
-          },
-        ]}
-      />
-      ) : null}
+                      : "—"}
+            </dd>
+          </div>
+        </dl>
+      </section>
 
       <nav className="eval-viewswitch" aria-label="Evaluation view">
         <button
@@ -924,7 +1022,7 @@ export function EvaluationPage() {
       </nav>
 
       {view === "report" ? (
-        <div id="eval-report">
+        <div id="eval-report" className="stack gap-14">
           {state !== "ready" && selectedId ? (
             <div className="eval-report-note">
               <span>
@@ -940,6 +1038,14 @@ export function EvaluationPage() {
               </button>
             </div>
           ) : null}
+          <ReportExportsPanel
+            sessionId={selectedId}
+            sessionName={selected?.session}
+            observations={selected?.counts.observations}
+            downloads={downloads}
+            onDownload={(kind) => void handleDownload(kind)}
+            className="eval-report-exports"
+          />
           <SessionReport sessionId={selectedId ?? ""} />
         </div>
       ) : (
@@ -972,84 +1078,13 @@ export function EvaluationPage() {
         </section>
 
         <div className="stack gap-14">
-          <Panel
-            title="Report exports"
-            sub={selected ? selected.session : "per session"}
-            actions={<span className="tag mono">server-rendered</span>}
-          >
-            {!selectedId ? (
-              <p className="note-line">
-                <span className="dot dot--warn" />
-                Exports are served per session; select one to enable these downloads.
-              </p>
-            ) : (
-              <div className="eval-exports">
-                {(["events", "tracks", "report"] as const).map((kind) => {
-                  const meta = DOWNLOAD_META[kind];
-                  const feedback = downloads[kind];
-                  const loading = feedback.status === "loading";
-                  return (
-                    <div className="eval-download" key={kind}>
-                      <button
-                        type="button"
-                        className="export-row export-row--button"
-                        onClick={() => void handleDownload(kind)}
-                        disabled={loading}
-                        aria-label={loading ? `Preparing ${meta.title} download` : `Download ${meta.title}`}
-                      >
-                        <span className="export-row__glyph mono">{meta.glyph}</span>
-                        <span className="export-row__text">
-                          <span className="export-row__title">{meta.title}</span>
-                          <span
-                            className={`export-row__meta ${
-                              feedback.status === "success" ? "export-row__meta--success" : ""
-                            }`}
-                            aria-live="polite"
-                          >
-                            {feedback.status === "success" ? feedback.message : meta.meta}
-                          </span>
-                        </span>
-                        <span
-                          className={`pill ${
-                            feedback.status === "success"
-                              ? "pill--ok"
-                              : feedback.status === "error"
-                                ? "pill--bad"
-                                : "pill--accent"
-                          }`}
-                        >
-                          {loading
-                            ? "preparing"
-                            : feedback.status === "success"
-                              ? "saved"
-                              : feedback.status === "error"
-                                ? "retry"
-                                : "download"}
-                        </span>
-                        <span className="export-row__arrow" aria-hidden="true">
-                          <ArrowRightIcon width={13} height={13} />
-                        </span>
-                      </button>
-                      {feedback.status === "error" && (
-                        <p className="eval-download__error" role="alert">
-                          {feedback.message}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-                {selected && selected.counts.observations === 0 && (
-                  <p className="note-line note-line--wrap">
-                    <span className="dot dot--warn" />
-                    <span>
-                      This session has no observations. Its CSV exports will contain
-                      headers only, and the report will state that the run is empty.
-                    </span>
-                  </p>
-                )}
-              </div>
-            )}
-          </Panel>
+          <ReportExportsPanel
+            sessionId={selectedId}
+            sessionName={selected?.session}
+            observations={selected?.counts.observations}
+            downloads={downloads}
+            onDownload={(kind) => void handleDownload(kind)}
+          />
 
           <Panel
             title="Ground truth"
@@ -1192,6 +1227,8 @@ export function EvaluationPage() {
         </div>
       </div>
       )}
+
+      <BenchmarkPanel />
 
       <ResultsDashboard sessionId={selectedId ?? ""} title="Results dashboard" />
 

@@ -30,3 +30,21 @@ artifacts/
 .DS_Store
 .idea/
 .vscode/
+# RTSP camera secrets (server-side only)
+data/rtsp_cameras.json
+
+# First-start administrator password file and private eval data
+data/admin_bootstrap.txt
+datasets/clips/
+datasets/annotations/
+datasets/dataset_manifest.json
+
+# Stage 15: local env files and Vercel CLI output. Never commit secrets.
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+frontend/.vercel/
+.vercel/

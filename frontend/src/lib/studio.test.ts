@@ -111,6 +111,20 @@ describe("socket and preview helpers", () => {
     );
   });
 
+  it("uses VITE_WS_BASE_URL when configured (Vercel console -> Render API)", () => {
+    expect(
+      jobSocketUrl(
+        "job_abc",
+        "https://neural-api.onrender.com/api/v1",
+        "https://console.example",
+        "wss://neural-api.onrender.com/api/v1/",
+      ),
+    ).toBe("wss://neural-api.onrender.com/api/v1/jobs/job_abc/ws");
+    expect(
+      jobSocketUrl("job_abc", "/api/v1", "https://console.example", "https://neural-api.onrender.com/api/v1"),
+    ).toBe("wss://neural-api.onrender.com/api/v1/jobs/job_abc/ws");
+  });
+
   it("builds an accept attribute from live extensions", () => {
     expect(acceptAttribute(["mp4", ".MOV"])).toBe(".mp4,.mov");
     expect(acceptAttribute([])).toContain(".mp4");

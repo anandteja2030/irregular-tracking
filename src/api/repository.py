@@ -17,6 +17,7 @@ Efficiency notes
 """
 from __future__ import annotations
 
+import json
 import math
 import sqlite3
 from contextlib import contextmanager
@@ -110,7 +111,9 @@ LEFT JOIN lb ON lb.session = ids.session
 
 _EVENT_COLUMNS = ("id, ts_utc, session, frame_idx, track_id, level, fused_score,"
                   " rule_score, ml_score, scene_score, speed_px_s,"
-                  " direction_deg, why")
+                  " direction_deg, why, camera, object_class, severity,"
+                  " episode_id, alert_id, class_confidence, class_uncertain,"
+                  " track_state, reid_count")
 
 # Mirrors src.analysis.verdicts: an object changes band only on repeated
 # evidence (>= 2 rows and >= 8% of its observations), so a single noisy frame
@@ -482,6 +485,51 @@ def track_detail(session: str, track_id: int) -> dict | None:
     return track_from_row(rows[0], _session_fps(session))
 
 
+def all_track_points(session: str) -> list[dict]:
+    """Every persisted predicted centroid for a session (for tracking metrics)."""
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "track_points"):
+            return []
+        rows = conn.execute(
+            "SELECT track_id, frame_idx, x, y FROM track_points"
+            " WHERE session = ? ORDER BY track_id, frame_idx",
+            (session,)).fetchall()
+    return [{"track_id": str(r[0]), "frame": int(r[1]),
+             "x": r[2], "y": r[3]} for r in rows]
+
+
+def detection_coverage(session: str) -> dict | None:
+    """Stored Stage 6 coverage record, or None when the table/row is absent."""
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "detection_coverage"):
+            return None
+        row = conn.execute("SELECT payload FROM detection_coverage"
+                           " WHERE session = ?", (session,)).fetchone()
+    if row is None:
+        return None
+    try:
+        return json.loads(row[0])
+    except (TypeError, json.JSONDecodeError):
+        return None
+
+
+def track_movement(session: str, track_id: int) -> dict | None:
+    """Stage 4 movement profile for one track, or None when not recorded."""
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "track_movement"):
+            return None
+        row = conn.execute(
+            "SELECT payload FROM track_movement"
+            " WHERE session = ? AND track_id = ?",
+            (session, int(track_id))).fetchone()
+    if row is None:
+        return None
+    try:
+        return json.loads(row[0])
+    except (TypeError, json.JSONDecodeError):
+        return None
+
+
 def track_angles(session: str, track_id: int) -> list[float]:
     with connect() as conn:
         if conn is None or not _has_table(conn, "track_events"):
@@ -568,6 +616,16 @@ def event_item(row: dict) -> dict:
             "direction_deg": _round(row.get("direction_deg"), 1),
         },
         "summary": row.get("why") or "",
+        "camera": row.get("camera"),
+        "object_class": row.get("object_class"),
+        "class_confidence": _round(row.get("class_confidence"), 3),
+        "class_uncertain": (bool(row.get("class_uncertain"))
+                            if row.get("class_uncertain") is not None else None),
+        "track_state": row.get("track_state"),
+        "reid_count": int(row.get("reid_count") or 0),
+        "severity": row.get("severity"),
+        "episode_id": row.get("episode_id"),
+        "alert_id": row.get("alert_id"),
     }
 
 
@@ -620,6 +678,57 @@ def list_anomalies(session: str, *, severity: str | None = None,
             rows = conn.execute(sql + " LIMIT ? OFFSET ?",
                                 [*params, limit, offset]).fetchall()
     return total, [event_item(dict(r)) for r in rows]
+
+
+def list_alerts(session: str, *, severity: str | None = None,
+                status: str | None = None, review_status: str | None = None,
+                limit: int = 100, offset: int = 0) -> tuple[int, list[dict]]:
+    """Grouped alert episodes, newest first; payload is the full alert."""
+    where = ["session = ?"]
+    params: list = [session]
+    if severity:
+        where.append("level = ?")
+        params.append(severity)
+    if status:
+        where.append("status = ?")
+        params.append(status)
+    if review_status:
+        where.append("review_status = ?")
+        params.append(review_status)
+    clause = " AND ".join(where)
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "alert_episodes"):
+            return 0, []
+        total = int(conn.execute(
+            f"SELECT COUNT(*) FROM alert_episodes WHERE {clause}",
+            params).fetchone()[0])
+        rows = conn.execute(
+            f"SELECT payload FROM alert_episodes WHERE {clause}"
+            " ORDER BY start_frame DESC, alert_id DESC LIMIT ? OFFSET ?",
+            [*params, limit, offset]).fetchall()
+    out = []
+    for (payload,) in rows:
+        try:
+            out.append(json.loads(payload))
+        except (TypeError, json.JSONDecodeError):
+            continue
+    return total, out
+
+
+def alert_event(session: str, alert_id: str) -> dict | None:
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "alert_episodes"):
+            return None
+        row = conn.execute(
+            "SELECT payload FROM alert_episodes"
+            " WHERE session = ? AND alert_id = ?",
+            (session, alert_id)).fetchone()
+    if row is None:
+        return None
+    try:
+        return json.loads(row[0])
+    except (TypeError, json.JSONDecodeError):
+        return None
 
 
 def anomaly_event(session: str, event_id: int) -> dict | None:
@@ -701,8 +810,8 @@ def session_point_count(session: str) -> int:
 def trajectory_points(session: str,
                       track_id: int | None = None) -> list[dict]:
     """Stored centroid points, ordered by frame; no interpolation."""
-    sql = ("SELECT frame_idx, x, y, level, speed_px_s, direction_deg"
-           " FROM track_points WHERE session = ?")
+    sql = ("SELECT frame_idx, x, y, level, speed_px_s, direction_deg,"
+           " box_w, box_h FROM track_points WHERE session = ?")
     params: list = [session]
     if track_id is not None:
         sql += " AND track_id = ?"
@@ -716,7 +825,9 @@ def trajectory_points(session: str,
              "x": _finite(row["x"]), "y": _finite(row["y"]),
              "level": row["level"],
              "speed_px_s": _round(row["speed_px_s"], 1),
-             "direction_deg": _round(row["direction_deg"], 1)}
+             "direction_deg": _round(row["direction_deg"], 1),
+             "box_w": _round(row["box_w"], 1),
+             "box_h": _round(row["box_h"], 1)}
             for row in rows]
 
 
@@ -747,6 +858,34 @@ def read_calibration_snapshot(session: str) -> tuple[dict | None, str | None]:
 def calibration_snapshot(session: str) -> dict | None:
     """Persisted supported calibration document, or None when unusable."""
     return read_calibration_snapshot(session)[0]
+
+
+def latest_observations(session: str) -> list[dict]:
+    """The newest observation of every track in a session.
+
+    This answers "what is each object doing now" from stored measurements:
+    one row per track, taken at that track's last observed frame.
+    """
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "track_events"):
+            return []
+        rows = conn.execute(
+            "SELECT e.* FROM track_events e"
+            " JOIN (SELECT track_id, MAX(frame_idx) AS f FROM track_events"
+            "       WHERE session = ? GROUP BY track_id) m"
+            "   ON e.track_id = m.track_id AND e.frame_idx = m.f"
+            " WHERE e.session = ? ORDER BY e.fused_score DESC, e.track_id",
+            (session, session)).fetchall()
+    return [event_item(dict(row)) for row in rows]
+
+
+def session_alert_count(session: str) -> int:
+    with connect() as conn:
+        if conn is None or not _has_table(conn, "alert_episodes"):
+            return 0
+        row = conn.execute("SELECT COUNT(*) FROM alert_episodes"
+                           " WHERE session = ?", (session,)).fetchone()
+    return int(row[0] or 0)
 
 
 # ---------------------------------------------------------------- evaluation

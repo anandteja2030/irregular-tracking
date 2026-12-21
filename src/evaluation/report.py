@@ -147,6 +147,102 @@ def render_report(result: dict) -> str:
     else:
         lines.append("No matched, positively predicted GT anomalies carried a "
                      "category label.")
+    detection = overall["detection"]
+    lines.extend([
+        "",
+        "### Detection by class",
+        "",
+    ])
+    per_class = detection.get("per_class") or {}
+    if per_class:
+        lines.extend(_table(
+            ["Class", "TP", "FP", "FN", "Precision", "Recall", "F1"],
+            [[name, row["tp"], row["fp"], row["fn"],
+              _metric(row["precision"]), _metric(row["recall"]),
+              _metric(row["f1"])]
+             for name, row in per_class.items()]))
+    else:
+        lines.append("No ground-truth object carried an object_class label, "
+                     "so per-class detection metrics are unavailable.")
+    lines.extend([
+        "",
+        f"- Mean average precision (IoU {matching['iou_threshold']}): "
+        f"**{_metric(detection.get('mean_average_precision'))}**",
+        f"- mAP note: {detection.get('mean_average_precision_reason') or 'computed from confidence-ranked predictions'}",
+        f"- Class accuracy on matched boxes: "
+        f"{_metric(detection.get('class_accuracy'))}",
+        "",
+        "### Event-level anomaly metrics",
+        "",
+    ])
+    event = overall["anomaly"].get("event_level") or {}
+    if event:
+        lines.extend(_table(
+            ["Metric", "Value"],
+            [["Alert episodes TP", event.get("tp")],
+             ["Alert episodes FP", event.get("fp")],
+             ["Alert episodes FN", event.get("fn")],
+             ["Event precision", _metric(event.get("precision"))],
+             ["Event recall", _metric(event.get("recall"))],
+             ["Event F1", _metric(event.get("f1"))],
+             ["Duplicate alert episodes", event.get("duplicate_alerts")],
+             ["Episode merge gap (frames)", event.get("gap_frames")]]))
+    delay = overall["anomaly"].get("detection_delay") or {}
+    lines.extend([
+        "",
+        f"- ROC-AUC: **{_metric(overall['anomaly'].get('roc_auc'))}** "
+        f"({overall['anomaly'].get('roc_auc_reason') or 'computed from matched observations'})",
+        f"- Detection delay: mean {delay.get('mean_frames')} frames, "
+        f"median {delay.get('median_frames')} frames "
+        f"({delay.get('reason') or 'negative means the alert came early'})",
+        "",
+        "### Error analysis",
+        "",
+    ])
+    error_counts = (result.get("errors") or {}).get("counts") or {}
+    if error_counts:
+        lines.extend(_table(
+            ["Error", "Count"],
+            [[name.replace("_", " "), count]
+             for name, count in sorted(error_counts.items())]))
+        lines.append("")
+        lines.append("Detailed error lists are stored in the JSON result "
+                     "(capped per bucket, with full counts).")
+    else:
+        lines.append("No error analysis block is present.")
+    conditions = result.get("conditions") or {}
+    lines.extend([
+        "",
+        "### Conditions",
+        "",
+    ])
+    if conditions:
+        lines.extend(_table(
+            ["Condition", "Videos", "GT obs", "Matched", "Recall",
+             "Missed det", "False pos", "ID switches", "False alerts",
+             "Missed anomalies"],
+            [[name, row.get("videos"), row.get("gt_observations"),
+              row.get("matched"), _metric(row.get("detection_recall")),
+              row.get("missed_detections"), row.get("false_positives"),
+              row.get("id_switches"), row.get("false_alerts"),
+              row.get("missed_anomalies")]
+             for name, row in conditions.items()]))
+    else:
+        lines.append("No condition tags were supplied, so poor-lighting, "
+                     "occlusion and crowded-scene failures cannot be "
+                     "separated.")
+    processing = result.get("processing") or {}
+    lines.extend([
+        "",
+        "### Processing",
+        "",
+        f"- Available: {processing.get('available')}",
+        f"- Note: {processing.get('reason') or 'measured runtime supplied'}",
+    ])
+    if processing.get("available"):
+        for key in ("frames", "wall_s", "fps", "videos"):
+            if key in processing:
+                lines.append(f"- {key}: {processing[key]}")
     lines.extend([
         "",
         "## Scope and limitations",

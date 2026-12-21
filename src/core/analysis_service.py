@@ -52,7 +52,9 @@ UPLOAD_MAX_AGE_S = 24 * 3600
 OBS_COLS = ["frame", "ts_s", "track_id", "color", "shape", "class_name", "level",
             "fused_score", "rule_score", "ml_score", "scene_score",
             "speed_px_s", "direction_deg", "cx", "cy", "zone",
-            "zone_dwell_s", "rules_json", "ml_note", "scene_note", "why"]
+            "zone_dwell_s", "rules_json", "ml_note", "scene_note", "why",
+            "alert_id", "class_confidence", "class_uncertain",
+            "track_state", "reid_count", "box_w", "box_h"]
 
 TRACK_COLS = ["track_id", "color", "shape", "class_name",
               "first_frame", "last_frame",
@@ -106,6 +108,16 @@ class SessionResult:
     summaries: list = field(default_factory=list)    # pipeline track summaries
     zone_events: list = field(default_factory=list)  # zone lifecycle events
     evidence: list = field(default_factory=list)     # structured evidence rows
+    alerts: list = field(default_factory=list)       # grouped alert episodes
+    movements: list = field(default_factory=list)    # Stage 4 movement profiles
+    coverage: dict = field(default_factory=dict)      # Stage 6 detection coverage
+    # Stage 7: the camera scene profile this run was bound to, and the real
+    # calibration gate that decided whether strong conclusions were allowed.
+    scene_profile_id: str | None = None
+    scene_gate: dict | None = None
+    # Stage 13 measured pipeline counters (0 when not reported by a source).
+    peak_active_tracks: int = 0
+    inference_frames: int = 0
     error: str | None = None
 
     @property
@@ -216,6 +228,15 @@ def observation_row(entry: dict, fps: float) -> dict:
         "ml_note": entry.get("ml_note", ""),
         "scene_note": entry.get("scene_note", ""),
         "why": entry.get("why", ""),
+        "alert_id": entry.get("alert_id"),
+        "class_confidence": entry.get("class_confidence"),
+        "class_uncertain": bool(entry.get("class_uncertain", False)),
+        "track_state": entry.get("track_state"),
+        "reid_count": int(entry.get("reid_count") or 0),
+        # Box size is persisted so a reviewed event keeps its real bounding
+        # box after restart; the centroid is already stored as cx/cy.
+        "box_w": _finite((entry.get("bbox_wh") or (None, None))[0]),
+        "box_h": _finite((entry.get("bbox_wh") or (None, None))[1]),
     }
 
 
@@ -252,7 +273,8 @@ def run_analysis(src: str, source_label: str, source_kind: str,
                  stage: Callable[[str], None] | None = None,
                  should_stop: Callable[[], bool] | None = None,
                  on_frame: Callable[[FrameResult, float], None] | None = None,
-                 loop: bool = False) -> SessionResult:
+                 loop: bool = False,
+                 scene_profile_id: str | None = None) -> SessionResult:
     """Process a video through the tracking pipeline.
 
     `progress(done, total)` is invoked every few frames with real counts;
@@ -271,6 +293,12 @@ def run_analysis(src: str, source_label: str, source_kind: str,
     t0 = time.monotonic()
     cfg = load_config()
     synthetic = is_synthetic_source(src)
+    # Stage 7: the gate comes from this camera's own stored calibration. A run
+    # without a profile keeps the original behaviour exactly.
+    scene_gate = None
+    if scene_profile_id:
+        from src.scenes import gate as scene_gate_for
+        scene_gate = scene_gate_for(scene_profile_id)
     if stage is not None:
         stage("opening")
     try:
@@ -285,7 +313,8 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             pipeline = TrackingPipeline(
                 session=session,
                 use_object_detector=(not synthetic
-                                     and source_has_real_objects(src)))
+                                     and source_has_real_objects(src)),
+                conclusion_gate=scene_gate)
             rows: list[dict] = []
             previews: list[PreviewFrame] = []
             processed = 0
@@ -295,7 +324,8 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             for vf in vs:
                 if should_stop is not None and should_stop():
                     raise AnalysisCancelled(session)
-                res = pipeline.process_frame(vf.bgr, vf.index, vf.fps)
+                res = pipeline.process_frame(vf.bgr, vf.index, vf.fps,
+                                             ts_s=getattr(vf, "ts_s", None))
                 if not width:
                     height, width = vf.bgr.shape[:2]
                 if (processed % PREVIEW_STRIDE == 0
@@ -319,8 +349,13 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             summaries = pipeline.summarize_tracks(fps)
             zone_events = pipeline.finalize_zones(fps)
             evidence = list(pipeline.evidence)
+            alerts = pipeline.finalize_alerts()
+            movements = pipeline.movement_profiles()
             scene = pipeline.calibrator.stats()
             n_available = vs.frame_count() or processed
+            expected = (min(n_available, max_frames) if max_frames
+                        else n_available)
+            coverage = pipeline.coverage_payload(expected)
 
         obs = pd.DataFrame(rows, columns=OBS_COLS)
         tracks, track_points = _track_tables(obs, summaries, fps)
@@ -336,7 +371,11 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             frames_available=n_available, frames_processed=processed,
             max_frames=max_frames, previews=previews, obs=obs, tracks=tracks,
             track_points=track_points, scene=scene, summaries=summaries,
-            zone_events=zone_events, evidence=evidence)
+            zone_events=zone_events, evidence=evidence, alerts=alerts,
+            movements=movements, coverage=coverage,
+            scene_profile_id=scene_profile_id, scene_gate=scene_gate,
+            peak_active_tracks=int(getattr(pipeline, "peak_active_tracks", 0)),
+            inference_frames=int(getattr(pipeline, "inference_frames", 0)))
     except (OSError, TypeError, ValueError, cv2.error) as exc:
         return SessionResult(
             session=session, source_label=source_label, source_path=str(src),
@@ -347,6 +386,7 @@ def run_analysis(src: str, source_label: str, source_kind: str,
             fps=load_config().features.fps_default,
             frame_width=0, frame_height=0, frames_available=None,
             frames_processed=0, max_frames=max_frames,
+            scene_profile_id=scene_profile_id, scene_gate=scene_gate,
             error=friendly_open_error(Path(str(src)).name, exc))
 
 
@@ -357,7 +397,12 @@ def build_result_from_observations(
         frames_processed: int, max_frames: int | None,
         previews: list[PreviewFrame], rows: list[dict], summaries: list,
         scene, zone_events: list | None = None,
-        evidence: list | None = None) -> SessionResult:
+        evidence: list | None = None,
+        alerts: list | None = None,
+        movements: list | None = None,
+        coverage: dict | None = None,
+        scene_profile_id: str | None = None,
+        scene_gate: dict | None = None) -> SessionResult:
     """Assemble a `SessionResult` from already-processed pipeline output.
 
     Used by live-camera sessions, whose frames are scored one at a time by
@@ -375,7 +420,10 @@ def build_result_from_observations(
         frames_processed=frames_processed, max_frames=max_frames,
         previews=previews, obs=obs, tracks=tracks, track_points=track_points,
         scene=scene, summaries=summaries,
-        zone_events=list(zone_events or []), evidence=list(evidence or []))
+        zone_events=list(zone_events or []), evidence=list(evidence or []),
+        alerts=list(alerts or []), movements=list(movements or []),
+        coverage=dict(coverage or {}),
+        scene_profile_id=scene_profile_id, scene_gate=scene_gate)
 
 
 def _track_tables(obs: pd.DataFrame, summaries: list, fps: float
@@ -470,6 +518,8 @@ def trajectory_points(result: SessionResult) -> list[dict]:
             "level": rec.get("level"),
             "speed_px_s": _finite(rec.get("speed_px_s")),
             "direction_deg": _finite(rec.get("direction_deg")),
+            "box_w": _finite(rec.get("box_w")),
+            "box_h": _finite(rec.get("box_h")),
         })
     return points
 
@@ -498,6 +548,30 @@ def calibration_snapshot(scene, captured_ts: str | None) -> dict | None:
     }
 
 
+def _bind_scene(result: SessionResult) -> dict | None:
+    """Record the camera profile and calibration gate this session ran under.
+
+    The binding is best effort: a stored analysis must never be lost because
+    the profile was deleted between the run and the write.
+    """
+    from src.scenes import store as scene_store
+    gate = result.scene_gate or {}
+    profile = scene_store.get_profile(result.scene_profile_id)
+    camera_id = profile.camera_id if profile else gate.get("camera_id")
+    if not camera_id:
+        return None
+    try:
+        scene_store.bind_session(
+            result.session, profile_id=result.scene_profile_id,
+            camera_id=camera_id, calibration_version=gate.get("version"),
+            calibration_status=gate.get("status"),
+            conclusion_gate=("allowed" if gate.get("allowed")
+                             else (gate.get("note") or "not allowed")))
+    except Exception:                                  # noqa: BLE001
+        return None
+    return scene_store.session_binding(result.session)
+
+
 def save_session_to_db(result: SessionResult) -> dict:
     """Persist a run under its own session id, atomically.
 
@@ -516,6 +590,10 @@ def save_session_to_db(result: SessionResult) -> dict:
             log.clear_session_summaries(result.session)
             log.clear_session_points(result.session)
             log.clear_session_calibration(result.session)
+            log.clear_session_evidence(result.session)
+            log.clear_session_alerts(result.session)
+            log.clear_session_movement(result.session)
+            log.clear_session_coverage(result.session)
             for rec in result.obs.to_dict("records"):
                 log.log_event(int(rec["frame"]), _db_event_row(rec))
             for s in result.summaries:
@@ -525,6 +603,10 @@ def save_session_to_db(result: SessionResult) -> dict:
                                       end_reason=s.get("end_reason"))
             log.log_zone_events(result.session, result.zone_events)
             log.log_evidence(result.session, result.evidence)
+            log.log_alerts(result.session, result.alerts)
+            movement_rows = log.log_track_movement(result.session,
+                                                   result.movements)
+            coverage_saved = log.log_coverage(result.session, result.coverage)
             log.log_run({
                 "session": result.session, "source": result.source_label,
                 "kind": result.source_kind, "synthetic": result.is_synthetic,
@@ -538,8 +620,11 @@ def save_session_to_db(result: SessionResult) -> dict:
             snapshot = calibration_snapshot(result.scene, result.ended_ts)
             if snapshot is not None:
                 log.log_calibration(result.session, snapshot)
+        binding = _bind_scene(result) if result.scene_profile_id else None
         return {"events": len(result.obs), "summaries": len(result.summaries),
-                "points": points, "calibration": snapshot is not None}
+                "points": points, "calibration": snapshot is not None,
+                "movements": movement_rows, "coverage": coverage_saved,
+                "scene_profile": binding}
     finally:
         log.close()
 

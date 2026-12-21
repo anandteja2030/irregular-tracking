@@ -11,6 +11,14 @@ services:
       - "${HOST_PORT:-8000}:${PORT:-8000}"
     environment:
       PORT: "${PORT:-8000}"
+      NEURAL_AUTH_MODE: "${NEURAL_AUTH_MODE:-on}"
+      NEURAL_ADMIN_USERNAME: "${NEURAL_ADMIN_USERNAME:-admin}"
+      NEURAL_ADMIN_PASSWORD: "${NEURAL_ADMIN_PASSWORD:-}"
+      # Set to 1 behind an HTTPS reverse proxy.
+      NEURAL_COOKIE_SECURE: "${NEURAL_COOKIE_SECURE:-0}"
+      LOG_FORMAT: "${LOG_FORMAT:-text}"
+      # Scheduled retention + backup inside the container (0 = off).
+      NEURAL_MAINTENANCE_INTERVAL_HOURS: "${NEURAL_MAINTENANCE_INTERVAL_HOURS:-0}"
     volumes:
       # Persistent storage for SQLite logs + exported artifacts. Named
       # volumes inherit /app/data and /app/output ownership from the image.

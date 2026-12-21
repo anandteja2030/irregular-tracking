@@ -380,6 +380,114 @@ def scene_payload(session: str) -> dict:
     }
 
 
+# ---------------------------------------------------------------- inspection
+def inspection_payload(session: str, frame: int, track_id: int) -> dict:
+    """What an operator should look at, from persisted measurements only.
+
+    The bounding box comes from the stored trajectory point nearest the event
+    frame. If this run predates box persistence, the box is null with a reason
+    instead of a guessed rectangle.
+    """
+    points = repo.trajectory_points(session, track_id)
+    nearest = (min(points, key=lambda p: abs(p["frame"] - frame))
+               if points else None)
+    box = None
+    box_reason = None
+    if not points:
+        box_reason = ("No persisted trajectory points exist for this track, "
+                      "so the box and path cannot be shown.")
+    elif nearest is None or nearest.get("box_w") is None \
+            or nearest.get("box_h") is None:
+        box_reason = ("This session predates box persistence; the centroid "
+                      "is available but the box size was not recorded.")
+    else:
+        box = {
+            "available": True,
+            "frame": nearest["frame"],
+            "x": round(nearest["x"] - nearest["box_w"] / 2, 1),
+            "y": round(nearest["y"] - nearest["box_h"] / 2, 1),
+            "width": nearest["box_w"],
+            "height": nearest["box_h"],
+            "centroid": [nearest["x"], nearest["y"]],
+            "exact_frame": nearest["frame"] == frame,
+        }
+    art = artifacts(session)
+    previews = art.previews if art else {}
+    preview_frame = (min(previews, key=lambda key: abs(key - frame))
+                     if previews else None)
+    overview = repo.session_overview(session) or {}
+    fps = overview.get("processing", {}).get("fps")
+    timestamp_s = round(frame / fps, 3) if fps else None
+    return {
+        "frame": frame,
+        "timestamp_s": timestamp_s,
+        "box": box,
+        "box_reason": box_reason,
+        "trajectory": {
+            "available": bool(points),
+            "points": len(points),
+            "nearest_frame": nearest["frame"] if nearest else None,
+            "path": points[-120:],
+        },
+        "preview": {
+            "available": preview_frame is not None,
+            "frame": preview_frame,
+            "frame_url": (frame_url(session, preview_frame)
+                          if preview_frame is not None else None),
+            "distance_frames": (abs(preview_frame - frame)
+                                if preview_frame is not None else None),
+            "note": ("Preview frames are retained every few frames, so the "
+                     "nearest available frame is shown, not necessarily the "
+                     "exact event frame." if preview_frame is not None else
+                     MEDIA_LIMITATION.format(stride=6)),
+        },
+    }
+
+
+def video_payload(session: str, frame: int) -> dict:
+    overview = repo.session_overview(session) or {}
+    processing = overview.get("processing") or {}
+    fps = processing.get("fps")
+    return {
+        "session": session,
+        "source_label": (overview.get("source") or {}).get("label"),
+        "source_kind": (overview.get("source") or {}).get("kind"),
+        "moment_frame": frame,
+        "moment_s": round(frame / fps, 3) if fps else None,
+        "fps": fps,
+        "duration_s": processing.get("video_duration_s"),
+        "note": ("The console can inspect this frame in the event panel and "
+                 "the track explorer; the pipeline does not write an "
+                 "annotated video file."),
+    }
+
+
+def baseline_payload(session: str,
+                     structured: dict | None = None) -> dict:
+    """The measured normal this event was compared with."""
+    snapshot, problem = repo.read_calibration_snapshot(session)
+    if snapshot is None:
+        return {"available": False,
+                "reason": problem or (
+                    "This session has no stored calibration snapshot.")}
+    calibration = snapshot.get("calibration") or {}
+    evidence_expected = (structured or {}).get("expected") or {}
+    return {
+        "available": True,
+        "ready": bool(calibration.get("ready")),
+        "samples": calibration.get("n_samples"),
+        "tracks": calibration.get("n_tracks"),
+        "observed_seconds": calibration.get("observed_seconds"),
+        "speed_p10_px_s": calibration.get("speed_p10"),
+        "speed_p50_px_s": calibration.get("speed_p50"),
+        "speed_p90_px_s": calibration.get("speed_p90"),
+        "dominant_directions": calibration.get("dominant_directions") or [],
+        "zone_threshold_s": evidence_expected.get("zone_threshold_s"),
+        "source": "session_calibration_snapshot",
+        "captured_ts": snapshot.get("captured_ts"),
+    }
+
+
 # ----------------------------------------------------------------- evaluation
 def evaluation_payload(session: str) -> dict:
     overview_or_404(session)

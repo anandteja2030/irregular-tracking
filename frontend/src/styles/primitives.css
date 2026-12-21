@@ -793,3 +793,214 @@
     animation: none;
   }
 }
+
+/* --------------------------------------------------------- form layout extras */
+.field__input--select {
+  padding: 0 var(--space-3);
+  cursor: pointer;
+  appearance: auto;
+}
+
+.field__input--select option {
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.field__control--area {
+  align-items: stretch;
+  padding: 0;
+}
+
+.field__input--area {
+  padding: var(--space-2) var(--space-3);
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.form-divider {
+  height: 1px;
+  margin: var(--space-4) 0;
+  background: var(--border-subtle);
+  border: 0;
+}
+
+.check-field {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-xs);
+  background: var(--surface-1);
+}
+
+.check-field--disabled {
+  opacity: 0.6;
+}
+
+.check-field__input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.check-field__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.check-field__label {
+  font-size: var(--type-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.check-field__hint {
+  margin: 0;
+  font-size: var(--type-xs);
+  line-height: var(--leading-snug);
+  color: var(--text-tertiary);
+}
+
+.tab-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-4);
+}
+
+.tab-bar__count {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  font-family: var(--mono);
+  font-size: var(--type-xs);
+}
+
+.zone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-xs);
+  background: var(--surface-1);
+}
+
+.zone-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.zone-card__name {
+  font-weight: var(--weight-strong);
+}
+
+.zone-card__meta {
+  margin: 0;
+  font-size: var(--type-xs);
+  color: var(--text-tertiary);
+}
+
+.zone-card__description {
+  margin: 0;
+  font-size: var(--type-sm);
+  color: var(--text-secondary);
+}
+
+.zone-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.zone-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zone-preview__frame {
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-xs);
+  background: var(--surface-canvas);
+}
+
+.zone-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zone-list .zone-card__actions .btn {
+  /* keep the action row compact inside zone cards */
+  padding: 4px 10px;
+  font-size: var(--type-xs);
+}
+
+.field-group__grid > .field--span,
+.field-group__grid > .metric-grid,
+.field-group__grid > .table-wrap,
+.field-group__grid > .hint,
+.field-group__grid > .notes {
+  grid-column: 1 / -1;
+}
+
+.select-inline {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-xs);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font-family: var(--sans);
+  font-size: var(--type-sm);
+}
+
+.select-inline option {
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+/* Two-column row of labelled fields (review forms, compact settings). */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .field-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -104,6 +104,8 @@ def anomaly_detail(session_id: str, event_id: int) -> dict:
         structured = log.evidence_for(session_id, row["frame"],
                                       row["track_id"])
         review = log.review_for(session_id, row["frame"], row["track_id"])
+        alert = (log.alert_for(session_id, row["alert_id"])
+                 if row.get("alert_id") else None)
         zone_events = [e for e in log.zone_events(session_id)
                        if e.get("frame_idx") == row["frame"]]
     finally:
@@ -117,9 +119,15 @@ def anomaly_detail(session_id: str, event_id: int) -> dict:
         analytics.EVIDENCE_LIMITATION if payload["evidence"]["available"] is False
         else "Structured rule evidence is retained in memory for this session.",
     ]
+    inspection = analytics.inspection_payload(session_id, row["frame"],
+                                              row["track_id"])
+    baseline = analytics.baseline_payload(session_id, structured)
     return {
         **payload,
         "track": track_context,
+        "video": analytics.video_payload(session_id, row["frame"]),
+        "inspection": inspection,
+        "baseline": baseline,
         "frame_info": {
             "index": row["frame"],
             "ts_utc": row["ts_utc"],
@@ -130,11 +138,13 @@ def anomaly_detail(session_id: str, event_id: int) -> dict:
         "notes": notes,
         "structured_evidence": structured,
         "review": review,
+        "alert": alert,
         "zone_events": zone_events,
     }
 
 
-_REVIEW_STATUSES = ("confirm", "false_positive", "needs_review")
+_REVIEW_STATUSES = ("confirm", "false_positive", "needs_review",
+                    "resolved")
 
 
 @router.post("/{session_id}/anomalies/{event_id}/review",

@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 
 from config.config import load_config
 from src.api.jobs import (ALL_STATES, TERMINAL_STATES, JobDuplicateError,
-                          JobNotFoundError, JobStateError, manager)
+                          JobNotFoundError, JobQueueFull, JobStateError,
+                          manager)
 from src.api.probe import VIDEO_EXTENSIONS
 from src.api.settings import settings
 from src.api.uploads import get_upload
@@ -29,6 +30,9 @@ class SourceSpec(BaseModel):
 class JobCreateRequest(BaseModel):
     source: SourceSpec
     max_frames: int | None = Field(default=None, ge=1)
+    # Optional Stage 7 binding: the camera scene profile this footage belongs
+    # to. When set, that camera's calibration gate applies to conclusions.
+    scene_profile_id: str | None = Field(default=None, max_length=120)
 
 
 def _error(status_code: int, code: str, message: str,
@@ -66,14 +70,26 @@ def create_job(request: JobCreateRequest) -> dict:
         raise _error(422, "max_frames_too_large",
                      f"max_frames is capped at {settings.max_frames_cap}.")
     kind, ref, label, path = _resolve_source(request)
+    if request.scene_profile_id is not None:
+        from src.scenes import get_profile
+        if get_profile(request.scene_profile_id) is None:
+            raise _error(404, "scene_not_found",
+                         f"No scene profile with id "
+                         f"{request.scene_profile_id!r}.")
     try:
         job = manager.submit(source_kind=kind, source_ref=ref,
                              source_label=label, path=path,
-                             max_frames=request.max_frames)
+                             max_frames=request.max_frames,
+                             scene_profile_id=request.scene_profile_id)
     except JobDuplicateError as exc:
         raise _error(409, "job_duplicate",
                      f"An identical job is already {exc.existing.state}.",
                      job_id=exc.existing.job_id) from exc
+    except JobQueueFull as exc:
+        raise _error(429, "queue_full",
+                     f"The analysis queue is full ({exc.queued} waiting, "
+                     f"limit {exc.limit}). Wait for a job to finish and retry.",
+                     queued=exc.queued, limit=exc.limit) from exc
     return {"job": manager.snapshot(job.job_id)}
 
 

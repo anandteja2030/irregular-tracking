@@ -1,0 +1,142 @@
+\documentclass[10pt]{beamer}
+\usepackage[utf8]{inputenc}
+
+\usepackage{multirow,rotating}
+\usepackage{color}
+\usepackage{hyperref}
+\usepackage{tikz-cd}
+\usepackage{array}
+\usepackage{siunitx}
+\usepackage{mathtools,nccmath}%
+\usepackage{etoolbox, xparse} 
+\usetheme{CambridgeUS}
+\usecolortheme{dolphin}
+
+% set colors
+\definecolor{myNewColorA}{RGB}{158, 27,50}
+\definecolor{myNewColorB}{RGB}{158, 27,50}
+\definecolor{myNewColorC}{RGB}{158, 27,50} % {130,138,143}
+\setbeamercolor*{palette primary}{bg=myNewColorC}
+\setbeamercolor*{palette secondary}{bg=myNewColorB, fg = white}
+\setbeamercolor*{palette tertiary}{bg=myNewColorA, fg = white}
+\setbeamercolor*{titlelike}{fg=myNewColorA}
+\setbeamercolor*{title}{bg=myNewColorA, fg = white}
+\setbeamercolor*{item}{fg=myNewColorA}
+\setbeamercolor*{caption name}{fg=myNewColorA}
+\usefonttheme{professionalfonts}
+\usepackage{natbib}
+\usepackage{hyperref}
+%------------------------------------------------------------
+% \titlegraphic{\includegraphics[height=0.75cm]{ua_eng_logo.png}} 
+
+% logo of my university
+
+
+\titlegraphic{%
+\includegraphics[width=2cm]{LOGO.jpg}
+}
+
+\setbeamerfont{title}{size=\large}
+\setbeamerfont{subtitle}{size=\small}
+\setbeamerfont{author}{size=\small}
+\setbeamerfont{date}{size=\footnotesize}
+\setbeamerfont{institute}{size=\footnotesize}
+\title[UA]{\Large \textbf{TITLEXXXXXXXXXXXXXXXXXXXX}}%title
+%\subtitle{ }%%subtitle
+\author[AUTHOR]{NAME OF THE STUDENT1\inst{1} NAME OF THE STUDENT2\inst{1}  and NAME OF THE STUDENT3\inst{1}}%%authors\\
+
+\institute[UA]{\textbf{Department of Artificial Intelligence \& Data Science,\\
+Lakireddy Bali Reddy College of Engineering (Autonomous), Mylavaram}}
+\date[\textcolor{white}{Project Review-1, August 2024}]
+{BATCH NUMBER-XX\\
+Under the Guidance\\
+of \\
+guide nameXXXXXXXX \\
+Designation}
+
+\AtBeginSection[]{
+  \begin{frame}
+  \vfill
+  \centering
+  \begin{beamercolorbox}[sep=8pt,center,shadow=true,rounded=true]{title}
+    \usebeamerfont{title}\insertsectionhead\par%
+  \end{beamercolorbox}
+  \vfill
+  \end{frame}
+}
+% ------Contents below------
+%------------------------------------------------------------
+
+\begin{document}
+
+%The next statement creates the title page.
+\frame{\titlepage}
+\begin{frame}
+\frametitle{Outline}
+\tableofcontents
+\end{frame}
+
+
+% consider removing it if it's too redundant
+\AtBeginSection[]
+{
+  \begin{frame}
+    \frametitle{\textbf{Table of Contents}}
+    \tableofcontents[currentsection]
+  \end{frame}
+}
+
+%------------------------------------------------------------
+\section{\textbf{Introduction}}
+\begin{frame}{Introduction}
+
+\end{frame}
+
+\section{\textbf{Literature Survey}}
+\begin{frame}{Literature Survey}
+
+\end{frame}
+
+
+\section{\textbf{Proposed Methodology}}
+\begin{frame}{\textbf{Proposed Methodology}}
+
+\end{frame}
+
+
+
+\section{\textbf{Experimental Setup}}
+\begin{frame}{\textbf{Experimental Setup}}
+
+\end{frame}
+
+
+\section{\textbf{Results}}
+\begin{frame}{\textbf{Results}}
+
+\end{frame}
+
+\section{\textbf{Future Work}}
+\begin{frame}{\textbf{Results}}
+
+\end{frame}
+
+
+\section{\textbf{Conclusion}}
+\begin{frame}{\textbf{Conclusion}}
+\end{frame}
+
+\section*{Acknowledgement}  
+\begin{frame}
+
+\textcolor{myNewColorA}{\huge{\centerline{Thank you!}}}
+\vspace*{0.5cm}
+
+\textcolor{myNewColorA}{\Large{\centerline{ANY QUERIES?}}}
+
+\end{frame}
+
+\end{document}
+
+
+

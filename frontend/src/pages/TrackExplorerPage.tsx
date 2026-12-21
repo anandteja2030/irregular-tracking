@@ -10,6 +10,7 @@ import { LevelBadge, Pager, Score } from "../components/SessionBits";
 import { StatusPill } from "../components/StatusPill";
 import { TrackIndex } from "../components/TrackIndex";
 import { TrackTelemetry } from "../components/TrackTelemetry";
+import { MovementIntelligence } from "../components/MovementIntelligence";
 import { TrackAnomalies } from "../components/TrackAnomalies";
 import { TrajectoryCanvas } from "../components/TrajectoryCanvas";
 import { MotionChart } from "../components/MotionChart";
@@ -137,6 +138,10 @@ export function TrackExplorerPage() {
         signal,
       ),
     { enabled: Boolean(selectedId) && activeId !== null, key: `${tickKey}:anomalies` },
+  );
+  const movement = useResource(
+    (signal) => api.trackMovement(selectedId as string, activeId as number, signal),
+    { enabled: Boolean(selectedId) && activeId !== null, key: `${tickKey}:movement` },
   );
   const media = useResource((signal) => api.media(selectedId as string, signal), {
     enabled: Boolean(selectedId),
@@ -931,10 +936,30 @@ export function TrackExplorerPage() {
                       detail={detail.data}
                       directions={motion.data ? summarizeDirections(motion.data.observations) : null}
                       fps={fps}
+                      latestObservation={motion.data?.observations.at(-1) ?? null}
                     />
                   ) : (
                     <p className="hint hint--flush">No detail was returned for this track.</p>
                   )}
+                </Panel>
+
+                <Panel
+                  title="Movement intelligence"
+                  sub={`${formatTrackId(activeId)} · measured path, stops, zones and proximity`}
+                  actions={movement.refreshing ? <span className="tag">syncing</span> : undefined}
+                  foot={
+                    <>
+                      <span className="dot" />
+                      Speeds are pixels per second and distances are pixels. The camera is not physically calibrated.
+                    </>
+                  }
+                >
+                  <MovementIntelligence
+                    movement={movement.data}
+                    status={movement.status}
+                    error={movement.error}
+                    onRetry={movement.reload}
+                  />
                 </Panel>
 
                 <Panel

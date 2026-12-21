@@ -1,6 +1,7 @@
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { navItemForPath } from "../app/navigation";
 import { apiPhase, useApiHealth } from "../app/ApiHealthProvider";
+import { useAuth } from "../app/AuthProvider";
 import { formatClock } from "../lib/format";
 import { BrandMark } from "./BrandMark";
 import { CommandIcon } from "./icons";
@@ -9,9 +10,11 @@ import { StatusPill, type StatusTone } from "./StatusPill";
 
 export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const current = navItemForPath(pathname);
   const health = useApiHealth();
   const phase = apiPhase(health);
+  const { authEnabled, user, logout } = useAuth();
 
   const label =
     phase === "online"
@@ -40,9 +43,11 @@ export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
         </nav>
       </div>
 
-      <div className="topbar__session">
-        <SessionSelect />
-      </div>
+      {pathname !== "/evaluation" ? (
+        <div className="topbar__session">
+          <SessionSelect />
+        </div>
+      ) : null}
 
       <div className="topbar__health">
         <StatusPill tone={tone} dot className="shell-health" title={label}>
@@ -60,6 +65,22 @@ export function TopBar({ onOpenPalette }: { onOpenPalette: () => void }) {
       </div>
 
       <div className="topbar__actions">
+        {authEnabled && user ? (
+          <div className="topbar__user">
+            <span className="topbar__user-name mono" title={user.role_label}>
+              {user.username}
+            </span>
+            <button
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => {
+                void logout().then(() => navigate("/login", { replace: true }));
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        ) : null}
         <button
           type="button"
           className="palette-trigger"

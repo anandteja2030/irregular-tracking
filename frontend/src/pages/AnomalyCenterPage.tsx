@@ -14,6 +14,7 @@ import { AnomalySummary } from "../components/AnomalySummary";
 import { AnomalyTimeline } from "../components/AnomalyTimeline";
 import { AnomalyLedger } from "../components/AnomalyLedger";
 import { AnomalyDetailPanel } from "../components/AnomalyDetailPanel";
+import { AlertEpisodesPanel } from "../components/AlertEpisodesPanel";
 import { FrameInvestigator } from "../components/FrameInvestigator";
 import { SectionHeader } from "../components/SectionHeader";
 import { LevelPlaybook, QuantumHero } from "../components/quantum";
@@ -294,6 +295,10 @@ export function AnomalyCenterPage() {
             eventsError={events.error}
             reloadEvents={events.reload}
           />
+
+          <section className="section" aria-label="Grouped alert episodes">
+            <AlertEpisodesPanel sessionId={selectedId} />
+          </section>
 
           <section className="section">
             <AnomalyTimeline

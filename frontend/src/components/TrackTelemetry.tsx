@@ -1,4 +1,4 @@
-import type { TrackDetail } from "../lib/types";
+import type { ObservationItem, TrackDetail } from "../lib/types";
 import type { DirectionSummary } from "../lib/tracks";
 import { formatTrackId } from "../lib/tracks";
 import { formatDuration, formatNumber } from "../lib/format";
@@ -9,9 +9,10 @@ interface TrackTelemetryProps {
   detail: TrackDetail;
   directions: DirectionSummary | null;
   fps: number | null;
+  latestObservation?: ObservationItem | null;
 }
 
-export function TrackTelemetry({ detail, directions, fps }: TrackTelemetryProps) {
+export function TrackTelemetry({ detail, directions, fps, latestObservation }: TrackTelemetryProps) {
   const motion = detail.motion;
   const observed = detail.observed;
   const levels = [
@@ -102,6 +103,32 @@ export function TrackTelemetry({ detail, directions, fps }: TrackTelemetryProps)
           <span className="row__value mono">
             {motion.n_points === null ? "—" : formatNumber(motion.n_points)}
             {motion.n_seconds === null ? "" : ` / ${motion.n_seconds.toFixed(2)}s`}
+          </span>
+        </div>
+        <div className="row">
+          <span className="row__key">Class</span>
+          <span className="row__value mono">
+            {latestObservation?.object_class
+              ? latestObservation.object_class
+              : latestObservation?.class_uncertain
+                ? "unknown (uncertain detector score)"
+                : "not reported"}
+          </span>
+        </div>
+        <div className="row">
+          <span className="row__key">Class confidence</span>
+          <span className="row__value mono">
+            {latestObservation?.class_confidence === null || latestObservation?.class_confidence === undefined
+              ? "—"
+              : latestObservation.class_confidence.toFixed(3)}
+          </span>
+        </div>
+        <div className="row">
+          <span className="row__key">Track state</span>
+          <span className="row__value mono">
+            {latestObservation?.track_state
+              ?? (detail.observed.worst_level ? "confirmed" : "—")}
+            {latestObservation?.reid_count ? ` · re-identified ${latestObservation.reid_count}×` : ""}
           </span>
         </div>
         <div className="row">
