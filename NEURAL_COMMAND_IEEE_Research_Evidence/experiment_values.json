@@ -1,0 +1,146 @@
+{
+  "performance_report": {
+    "yolo": [
+      {
+        "frame": "640x360",
+        "input": 512,
+        "fps": 12.74,
+        "ms": 78.5,
+        "cpu": 138.5,
+        "rss": 517.1
+      },
+      {
+        "frame": "640x360",
+        "input": 416,
+        "fps": 16.52,
+        "ms": 60.5,
+        "cpu": 140.5,
+        "rss": 517.1
+      },
+      {
+        "frame": "1280x720",
+        "input": 512,
+        "fps": 12.47,
+        "ms": 80.2,
+        "cpu": 141.1,
+        "rss": 523.4
+      },
+      {
+        "frame": "1280x720",
+        "input": 416,
+        "fps": 18.34,
+        "ms": 54.5,
+        "cpu": 152.9,
+        "rss": 523.4
+      }
+    ],
+    "video": [
+      {
+        "clip": "normal_traffic.mp4",
+        "frames": 300,
+        "fps": 26.02,
+        "ms": 38.4,
+        "e2e": 11.809,
+        "db": 0.221,
+        "tracks": 2,
+        "cpu": 122.4,
+        "rss": 576.7
+      },
+      {
+        "clip": "anomaly_clip.mp4",
+        "frames": 420,
+        "fps": 22.58,
+        "ms": 44.3,
+        "e2e": 18.96,
+        "db": 0.267,
+        "tracks": 3,
+        "cpu": 112.1,
+        "rss": 616.2
+      }
+    ],
+    "http": [
+      {
+        "endpoint": "/health",
+        "mean": 5.0,
+        "p50": 1.7,
+        "p95": 32.3,
+        "max": 34.3
+      },
+      {
+        "endpoint": "/api/v1/auth/status",
+        "mean": 5.5,
+        "p50": 4.0,
+        "p95": 5.1,
+        "max": 38.1
+      },
+      {
+        "endpoint": "/api/v1/sessions",
+        "mean": 13.0,
+        "p50": 10.6,
+        "p95": 27.0,
+        "max": 45.0
+      },
+      {
+        "endpoint": "/api/v1/performance",
+        "mean": 8.4,
+        "p50": 6.8,
+        "p95": 23.5,
+        "max": 26.9
+      },
+      {
+        "endpoint": "/api/v1/cameras",
+        "mean": 10.1,
+        "p50": 8.1,
+        "p95": 25.8,
+        "max": 30.9
+      },
+      {
+        "endpoint": "/api/v1/system",
+        "mean": 31.5,
+        "p50": 27.6,
+        "p95": 43.5,
+        "max": 77.3
+      }
+    ]
+  },
+  "performance_source": "docs/PERFORMANCE_REPORT.md (measured 2026-12-15T05:27:11+00:00)",
+  "anomaly_session": "anomaly_clip.mp4",
+  "anomaly_evidence_rows": 1031,
+  "anomaly_level_counts": {
+    "Irregular": 38,
+    "Suspicious": 993
+  },
+  "fused_score_min": 0.416,
+  "fused_score_max": 0.86,
+  "calibration_snapshot": {
+    "direction_hist": {
+      "E": 0.1372,
+      "N": 0.1463,
+      "NE": 0.128,
+      "NW": 0.1494,
+      "S": 0.0945,
+      "SE": 0.0823,
+      "SW": 0.0366,
+      "W": 0.2256
+    },
+    "dominant_angles": [
+      180.0
+    ],
+    "dominant_directions": [
+      "W"
+    ],
+    "flow_share": 0.2256,
+    "moving_fraction": 0.8794,
+    "n_samples": 328,
+    "n_tracks": 31,
+    "observed_seconds": 231.16,
+    "ready": true,
+    "speed_mean": 42.290612682614196,
+    "speed_p10": 0.8776755245498616,
+    "speed_p50": 14.975195391526336,
+    "speed_p90": 101.08314232869174,
+    "speed_std": 82.21939513777387
+  },
+  "speed_samples_above_250": 14,
+  "database": "data/app_data.db"
+}

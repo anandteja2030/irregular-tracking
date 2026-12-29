@@ -1,0 +1,72 @@
+[
+  {
+    "paper_figure": 21,
+    "figure_file": "fig11_dashboard.png",
+    "source": "stage11-dashboard.png",
+    "description": "Command Overview (desktop capture): session anomaly_clip.mp4, 4 objects, 1,060 observations, 1,031 elevated rows, Normal 29 / Suspicious 993 / Irregular 38.",
+    "provenance": "Stage 9/11 console QA capture, 1440x1000, in repository root."
+  },
+  {
+    "paper_figure": 22,
+    "figure_file": "fig12_video_studio.png",
+    "source": "artifacts/phase6/studio/review/05_complete.png",
+    "description": "Video Studio after a completed uploaded-video analysis (results and session handoff).",
+    "provenance": "Phase 6 console review capture, 1100x691, artifacts/phase6/studio/review/."
+  },
+  {
+    "paper_figure": 23,
+    "figure_file": "fig13_annotated_frame.png",
+    "source": "artifacts/frame414-annotated.png",
+    "description": "Annotated frame 414 of anomaly_clip.mp4: three tracked boxes with IDs, speeds, tracks and levels; calibration badge visible.",
+    "provenance": "Annotated output frame, 640x360, artifacts/frame414-annotated.png."
+  },
+  {
+    "paper_figure": 24,
+    "figure_file": "fig14_tracking_movement.png",
+    "source": "artifacts/phase7/tracks/05_movement_and_frames.png",
+    "description": "Track Explorer movement view: trajectory, speed/heading over time, telemetry and frame evidence.",
+    "provenance": "Phase 7 Track Explorer desktop capture, 3024x1900, artifacts/phase7/tracks/."
+  },
+  {
+    "paper_figure": 25,
+    "figure_file": "fig15_anomaly_center.png",
+    "source": "stage9-anomalies.png",
+    "description": "Anomaly Center for anomaly_clip.mp4: 1,060 observations, 1,031 elevated events, mean fused 0.56, peak fused 0.86 and level playbook.",
+    "provenance": "Stage 9 console capture, 1440x1050, repository root."
+  },
+  {
+    "paper_figure": 26,
+    "figure_file": "fig16_scene_intelligence.png",
+    "source": "artifacts/page-scene.png",
+    "description": "Scene Intelligence page showing scene-relative deviation, elevated events and the selected run.",
+    "provenance": "Scene Intelligence desktop capture, 1500x1250, artifacts/page-scene.png."
+  },
+  {
+    "paper_figure": 27,
+    "figure_file": "fig17_track_explorer.png",
+    "source": "artifacts/page-tracks.png",
+    "description": "Track Explorer with irregular track selected: identity, speed, evidence and related objects.",
+    "provenance": "Track Explorer desktop capture, 1500x1250, artifacts/page-tracks.png."
+  },
+  {
+    "paper_figure": 28,
+    "figure_file": "fig18_event_evidence.png",
+    "source": "artifacts/review-frame-evidence.png",
+    "description": "Anomaly event evidence card: fused score 0.91, Irregular classification, track T14 and channel explanation.",
+    "provenance": "Evidence panel capture, 540x787, artifacts/review-frame-evidence.png."
+  },
+  {
+    "paper_figure": 29,
+    "figure_file": "fig19_evaluation.png",
+    "source": "stage12-evaluation.png",
+    "description": "Evaluation and Reports interface in its no-dataset state; it does not claim measured real-world accuracy.",
+    "provenance": "Stage 12 evaluation capture, 628x788, stage12-evaluation.png."
+  },
+  {
+    "paper_figure": 30,
+    "figure_file": "fig20_overview_alerts.png",
+    "source": "stage9-dashboard.png",
+    "description": "Command Overview showing operational counters and alerts (4 tracked objects, 4 unusual tracks, 5 alerts).",
+    "provenance": "Stage 9 console capture, 1440x1050, repository root."
+  }
+]

@@ -1,0 +1,235 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN"
+  "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" width="241.2pt" height="309.6pt" viewBox="0 0 241.2 309.6" xmlns="http://www.w3.org/2000/svg" version="1.1">
+ <metadata>
+  <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+   <cc:Work>
+    <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
+    <dc:date>2026-12-29T04:59:53.741857</dc:date>
+    <dc:format>image/svg+xml</dc:format>
+    <dc:creator>
+     <cc:Agent>
+      <dc:title>Matplotlib v3.11.2, https://matplotlib.org/</dc:title>
+     </cc:Agent>
+    </dc:creator>
+   </cc:Work>
+  </rdf:RDF>
+ </metadata>
+ <defs>
+  <style type="text/css">*{stroke-linejoin: round; stroke-linecap: butt}</style>
+ </defs>
+ <g id="figure_1">
+  <g id="patch_1">
+   <path d="M -0 309.6 
+L 241.2 309.6 
+L 241.2 0 
+L -0 0 
+z
+" style="fill: #ffffff"/>
+  </g>
+  <g id="axes_1">
+   <g id="patch_2">
+    <path d="M 66.96 62.758525 
+Q 66.96 72 66.96 81.241475 
+" clip-path="url(#peaca7644c3)" style="fill: none; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 65.84 64.998525 
+L 66.96 62.758525 
+L 68.08 64.998525 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 68.08 79.001475 
+L 66.96 81.241475 
+L 65.84 79.001475 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_3">
+    <path d="M 118.918525 113.04 
+Q 126 113.04 133.081475 113.04 
+" clip-path="url(#peaca7644c3)" style="fill: none; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 121.158525 114.16 
+L 118.918525 113.04 
+L 121.158525 111.92 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 130.841475 111.92 
+L 133.081475 113.04 
+L 130.841475 114.16 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_4">
+    <path d="M 66.96 144.838525 
+Q 66.96 154.08 66.96 163.321475 
+" clip-path="url(#peaca7644c3)" style="fill: none; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 65.84 147.078525 
+L 66.96 144.838525 
+L 68.08 147.078525 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 68.08 161.081475 
+L 66.96 163.321475 
+L 65.84 161.081475 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_5">
+    <path d="M 179.64 144.838525 
+Q 179.64 154.08 179.64 163.321475 
+" clip-path="url(#peaca7644c3)" style="fill: none; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 178.52 147.078525 
+L 179.64 144.838525 
+L 180.76 147.078525 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+    <path d="M 180.76 161.081475 
+L 179.64 163.321475 
+L 178.52 161.081475 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #374151; stroke: #374151; stroke-width: 0.75; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_6">
+    <path d="M 17.424 61.92 
+L 223.776 61.92 
+Q 225.36 61.92 225.36 60.336 
+L 225.36 17.424 
+Q 225.36 15.84 223.776 15.84 
+L 17.424 15.84 
+Q 15.84 15.84 15.84 17.424 
+L 15.84 60.336 
+Q 15.84 61.92 17.424 61.92 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #eef3f9; stroke: #1f3a5f; stroke-width: 0.82; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_7">
+    <path d="M 17.424 144 
+L 116.496 144 
+Q 118.08 144 118.08 142.416 
+L 118.08 83.664 
+Q 118.08 82.08 116.496 82.08 
+L 17.424 82.08 
+Q 15.84 82.08 15.84 83.664 
+L 15.84 142.416 
+Q 15.84 144 17.424 144 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #f1f5fa; stroke: #426a9e; stroke-width: 0.82; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_8">
+    <path d="M 135.504 144 
+L 223.776 144 
+Q 225.36 144 225.36 142.416 
+L 225.36 83.664 
+Q 225.36 82.08 223.776 82.08 
+L 135.504 82.08 
+Q 133.92 82.08 133.92 83.664 
+L 133.92 142.416 
+Q 133.92 144 135.504 144 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #eef7f5; stroke: #266f6b; stroke-width: 0.82; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_9">
+    <path d="M 17.424 211.68 
+L 223.776 211.68 
+Q 225.36 211.68 225.36 210.096 
+L 225.36 165.744 
+Q 225.36 164.16 223.776 164.16 
+L 17.424 164.16 
+Q 15.84 164.16 15.84 165.744 
+L 15.84 210.096 
+Q 15.84 211.68 17.424 211.68 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #f3f4f6; stroke: #5b6573; stroke-width: 0.82; stroke-linejoin: miter"/>
+   </g>
+   <g id="patch_10">
+    <path d="M 17.424 273.6 
+L 223.776 273.6 
+Q 225.36 273.6 225.36 272.016 
+L 225.36 230.544 
+Q 225.36 228.96 223.776 228.96 
+L 17.424 228.96 
+Q 15.84 228.96 15.84 230.544 
+L 15.84 272.016 
+Q 15.84 273.6 17.424 273.6 
+z
+" clip-path="url(#peaca7644c3)" style="fill: #f3f4f6; stroke: #5b6573; stroke-width: 0.65; stroke-linejoin: miter"/>
+   </g>
+   <g id="text_1">
+    <text style="font-weight: 700; font-size: 6.6px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #111827" x="120.6" y="23.875594" transform="rotate(-0 120.6 23.875594)">React Analytics Console</text>
+   </g>
+   <g id="text_2">
+    <text style="font-size: 5.5px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(62.732266 42.231328)">Command Overview | Video Studio | Track Explorer</text>
+    <text style="font-size: 5.5px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(52.569297 48.16875)">Anomaly Center | Scene Intelligence | Evaluation and Reports</text>
+   </g>
+   <g id="text_3">
+    <text style="font-weight: 700; font-size: 6.3px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #111827" x="66.96" y="90.473203" transform="rotate(-0 66.96 90.473203)">FastAPI backend</text>
+   </g>
+   <g id="text_4">
+    <text style="font-size: 5.45px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(49.685629 113.83677)">auth and RBAC</text>
+    <text style="font-size: 5.45px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(44.842367 119.16968)">sessions and queries</text>
+    <text style="font-size: 5.45px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(44.110875 125.053125)">jobs, live and reports</text>
+   </g>
+   <g id="text_5">
+    <text style="font-weight: 700; font-size: 6.3px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #111827" x="179.64" y="89.87175" transform="rotate(-0 179.64 89.87175)">Engine services</text>
+   </g>
+   <g id="text_6">
+    <text style="font-size: 5.35px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(166.489449 110.479383)">pipeline and</text>
+    <text style="font-size: 5.35px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(167.158199 116.257383)">live capture</text>
+    <text style="font-size: 5.35px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(167.106789 122.035383)">persistence,</text>
+    <text style="font-size: 5.35px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(168.600191 128.356324)">evaluation</text>
+   </g>
+   <g id="text_7">
+    <text style="font-weight: 700; font-size: 6.4px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #111827" x="120.6" y="172.138" transform="rotate(-0 120.6 172.138)">SQLite database (schema version 8)</text>
+   </g>
+   <g id="text_8">
+    <text style="font-size: 5.45px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(66.528762 191.16668)">sessions | tracks and points | calibration snapshots</text>
+    <text style="font-size: 5.45px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(67.962793 197.050125)">anomaly evidence | alerts and reviews | audit log</text>
+   </g>
+   <g id="text_9">
+    <text style="font-weight: 700; font-size: 6.2px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #111827" x="120.6" y="236.6715" transform="rotate(-0 120.6 236.6715)">Cross-cutting security and operations</text>
+   </g>
+   <g id="text_10">
+    <text style="font-size: 5.35px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(71.814687 254.640934)">session cookies, CSRF, RBAC and rate limits</text>
+    <text style="font-size: 5.35px; font-family: 'STIXGeneral'; fill: #111827" transform="translate(70.643121 260.212875)">audit log, retention, backups and health checks</text>
+   </g>
+   <g id="text_11">
+    <g id="patch_11">
+     <path d="M 76.195766 75.286 
+L 109.564234 75.286 
+L 109.564234 68.714 
+L 76.195766 68.714 
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="font-style: italic; font-size: 5.3px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #374151" x="92.88" y="73.325" transform="rotate(-0 92.88 73.325)">HTTPS / JSON</text>
+   </g>
+   <g id="text_12">
+    <g id="patch_12">
+     <path d="M 85.305594 157.304 
+L 101.894406 157.304 
+L 101.894406 150.856 
+L 85.305594 150.856 
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="font-style: italic; font-size: 5.2px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #374151" x="93.6" y="155.38" transform="rotate(-0 93.6 155.38)">queries</text>
+   </g>
+   <g id="text_13">
+    <g id="patch_13">
+     <path d="M 194.690875 157.304 
+L 222.189125 157.304 
+L 222.189125 150.856 
+L 194.690875 150.856 
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="font-style: italic; font-size: 5.2px; font-family: 'STIXGeneral'; text-anchor: middle; fill: #374151" x="208.44" y="155.38" transform="rotate(-0 208.44 155.38)">single writer</text>
+   </g>
+  </g>
+ </g>
+ <defs>
+  <clipPath id="peaca7644c3">
+   <rect x="7.2" y="7.2" width="226.8" height="295.2"/>
+  </clipPath>
+ </defs>
+</svg>

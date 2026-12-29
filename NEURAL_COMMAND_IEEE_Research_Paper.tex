@@ -1,0 +1,715 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{url}
+\graphicspath{{NEURAL_COMMAND_IEEE_Figures/}}
+\title{Intelligent Irregular Object Tracking and Scene-Aware Anomaly Detection Using Computer Vision}
+\author{
+\IEEEauthorblockN{Dr. Divvela Srinivasa Rao}
+\IEEEauthorblockA{\textit{Associate Professor, Dept. of Artificial Intelligence \& Data Science}\\\textit{Lakireddy Bali Reddy College of Engineering}\\\textit{Mylavaram, Krishna District - 521230, A.P., India}\\Phone: 9492704500 | ORCID: 0000-0002-0717-4535\\\texttt{srinivassowjanya2012@gmail.com}}
+\and
+\IEEEauthorblockN{Dasari Anand Teja}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence \& Data Science}\\\textit{Lakireddy Bali Reddy College of Engineering (A)}\\\textit{Mylavaram, A.P., India}\\\texttt{anandtejadasari52@gmail.com}}
+\and
+\IEEEauthorblockN{Gudivada Mounika}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence \& Data Science}\\\textit{Lakireddy Bali Reddy College of Engineering (A)}\\\textit{Mylavaram, A.P., India}\\\texttt{mounicagudivada@gmail.com}}
+\and
+\IEEEauthorblockN{Vallabhapurapu Akshay Pavan}
+\IEEEauthorblockA{\textit{Dept. of Artificial Intelligence \& Data Science}\\\textit{Lakireddy Bali Reddy College of Engineering (A)}\\\textit{Mylavaram, A.P., India}\\\texttt{akshayvallabhapurapu29@gmail.com}}
+}
+\begin{document}
+\maketitle
+\begin{abstract}
+Surveillance cameras record long video streams, yet operators still watch them in real time and often react after an event. Fixed speed thresholds do not transfer between scenes because perspective, camera position and normal traffic flow differ. This paper presents NEURAL COMMAND, an integrated CPU-oriented video-analysis system that detects visible objects, keeps identities across frames, learns the normal movement of each scene online, and produces reviewable anomaly evidence. Detection combines pretrained YOLOv4-tiny (COCO) through OpenCV DNN, HSV colour and contour analysis, and KNN background subtraction. A constant-velocity Kalman filter and Hungarian assignment track objects, with a 12-bin HSV histogram for appearance recovery. Movement features feed an online calibrator that estimates speed percentiles and an eight-octant direction histogram. Three channels (interpretable rules, Isolation Forest and scene-relative scoring) are fused as S\_fused = 0.45 S\_rule + 0.35 S\_ML + 0.20 S\_scene into Normal, Suspicious and Irregular bands. Evidence, trajectories and zone events persist in SQLite and reach a FastAPI and React console. On a two-core CPU environment, YOLOv4-tiny reached 12.47 inference FPS at 512 input on 1280x720 frames, and the synthetic colour/contour clips were processed at 26.02 and 22.58 FPS. Software verification passed 477 backend and 212 frontend tests. Real-world accuracy has not yet been measured because a labelled CCTV ground-truth dataset is not currently available.
+\end{abstract}
+\begin{IEEEkeywords}
+Computer vision, intelligent video surveillance, multi-object tracking, scene-aware anomaly detection, Isolation Forest, Kalman filter, Hungarian algorithm, explainable analytics
+\end{IEEEkeywords}
+\section{Introduction}
+\subsection{Background of Intelligent Video Surveillance}
+
+Closed-circuit television (CCTV) is widely used to monitor entrances, corridors, parking areas, roads and public spaces. A camera produces a continuous stream of frames, but the meaning of that stream is usually established by a person who watches a screen. Intelligent video surveillance moves part of that work into software: the system detects objects, follows them over time, describes their movement and marks observations that deserve attention. The goal is not to replace the operator. The goal is to reduce the amount of video that a person must inspect and to present the reason why an observation was marked.
+\subsection{Challenges in Traditional CCTV Monitoring}
+
+Manual monitoring is limited by attention. An operator cannot watch many camera feeds for long periods without losing concentration, and many incidents are noticed only during a later review. Recorded video also grows quickly, so storage and search become difficult. A practical surveillance system must therefore process frames automatically, keep a usable record of what happened, and give the reviewer enough context to accept or reject a flagged event.
+\subsection{Limitations of Conventional Motion Detection}
+
+Motion detection is the simplest form of automation. Frame differencing or background subtraction marks pixels that changed, and a large changed region becomes an alert. This approach is fast and needs no training, but it answers only a weaker question: did something change? It does not say what the object is, whether it is the same object seen before, how it moved, or whether that movement is unusual for this camera. Light changes, shadows, rain and camera shake also produce changes that are not objects.
+\subsection{Importance of Object Detection and Multi-Object Tracking}
+
+Object detection turns pixels into candidate objects with bounding boxes and optional class names. A detector is still evaluated frame by frame, so the same physical object receives a new box in every frame. Multi-object tracking links these boxes into tracks and assigns an identity that survives short misses and overlaps. Tracking enables properties that a detector cannot provide on its own: trajectory, speed, direction, turns, dwell time and repeated visits. In NEURAL COMMAND, detection and tracking are separate stages, and the tracker reports a stable identifier only after the track collects enough support.
+\subsection{Need for Scene-Aware Behaviour Analysis}
+
+A movement that is normal in one scene can be suspicious in another. A vehicle moving quickly along a road is expected, while the same pixel speed in a pedestrian corridor is unusual. Perspective also changes pixel speed: a near object crosses the frame faster than a far object moving at the same real speed. A single global threshold therefore produces false alerts in busy or close scenes and misses events in distant ones. NEURAL COMMAND addresses this problem with online scene calibration. The system learns the speed range and the dominant direction of movement from the current run, then compares each object with that learned baseline. The baseline is statistical and descriptive; it is not a physical camera calibration in metres.
+\subsection{Research Problem}
+
+The problem studied in this work is to build an end-to-end surveillance pipeline that can operate on ordinary CPU hardware, use available pretrained models without claiming a new trained detector, and still produce a useful alert signal with an explanation. Formally, the system receives a video V = \{F\_1, F\_2, ..., F\_n\} and must output, for every confirmed track and frame, a movement description, a calibrated scene context and an anomaly decision in the set \{Normal, Suspicious, Irregular\}. The decision must be accompanied by the evidence that caused it and must be stored for later review. A second requirement is honesty: the system must not report an accuracy value when no labelled ground truth has been evaluated.
+\subsection{Research Gap}
+
+Published work already provides strong detectors, trackers and anomaly detectors, and deep methods report good results on benchmark datasets. Several practical gaps remain for small, explainable deployments. First, fixed thresholds do not adapt to a new camera view. Second, many anomaly models are trained on large labelled or normal-only datasets that a small site does not have. Third, many systems return a label without a structured reason, which makes human review difficult. Fourth, detection, tracking, scoring, storage and visual analysis are often described as separate components rather than as one reproducible pipeline. NEURAL COMMAND targets these gaps with an integrated, CPU-oriented and evidence-first design. It does not claim state-of-the-art accuracy or a new mathematical algorithm.
+\subsection{Proposed Solution}
+
+NEURAL COMMAND is implemented as a Python engine, a FastAPI service, a SQLite database and a React surveillance console. The engine decodes sample, uploaded or live frames, preprocesses them, and selects a detection route. Real footage uses pretrained YOLOv4-tiny weights trained on COCO through OpenCV DNN. Synthetic demonstration clips use HSV colour segmentation and contour shape analysis. Live webcam and RTSP paths add KNN moving-foreground candidates. Detections enter a Kalman and Hungarian tracker with a 12-bin HSV appearance descriptor for recovery after short losses. Movement features feed an online calibrator and three anomaly channels: interpretable rules, an Isolation Forest fitted online, and a scene-relative comparison. The channels are fused into one bounded score. Zone events, explanations and alerts are stored in SQLite and shown in the console.
+\subsection{Main Contributions}
+
+The contributions of this work are engineering and integration contributions, supported by a working implementation and measured processing performance:
+\begin{itemize}
+\item An integrated video-processing and multi-object tracking pipeline that combines pretrained deep detection, classical colour/contour detection and live motion candidates behind one frame interface.
+\item A Kalman-filter and Hungarian-assignment tracker with two-stage confident and weak association, a position gate, appearance-assisted re-identification and explicit track life-cycle rules.
+\item An online scene-calibration mechanism that learns speed percentiles, an eight-octant flow histogram and dominant directions from each run, with explicit readiness conditions and versioned snapshots.
+\item A hybrid anomaly architecture that combines interpretable movement rules, an online Isolation Forest on speed, heading change and acceleration, and scene-relative deviation scoring.
+\item A weighted fusion step that maps the three channel scores to Normal, Suspicious and Irregular levels, together with rule-level, track-level and event-level explanations.
+\item An evidence-oriented analytics platform with SQLite persistence, a FastAPI service, zone events, alert episodes, human review states and a React console with evaluation and report surfaces.
+\end{itemize}
+
+The rest of this paper is organised as follows. Section II reviews related work and identifies the gap. Section III describes the implemented methodology, including all formulas and thresholds used by the code. Section IV reports the experimental environment, measured processing performance, software verification, interface evidence and evaluation limits. Section V concludes and lists future work.
+\section{Literature Survey}
+\subsection{Traditional Surveillance and Background Subtraction}
+
+Early automated surveillance relied on background modelling. Stauffer and Grimson [1] represented each pixel with a mixture of Gaussian distributions and updated the model online, which allowed a scene to tolerate small changes while detecting moving regions. Viola and Jones [2] showed that boosted cascades of simple features could detect faces in real time, which made classical detection practical on ordinary hardware. These methods are fast and interpretable, but background subtraction provides no class or identity, and handcrafted cascade features generalise poorly to new object categories. NEURAL COMMAND still uses a background-subtraction branch (OpenCV KNN) for live and RTSP motion candidates, but it treats those candidates as one input to a larger tracking and reasoning pipeline.
+\subsection{Deep Object Detection}
+
+Single-stage convolutional detectors changed detection practice. Redmon et al. [3] introduced YOLO, which predicts boxes and class scores in one network pass and runs at high speed. Redmon and Farhadi [4] added anchors, batch normalisation and multi-scale training in YOLO9000. Bochkovskiy et al. [5] released YOLOv4 and its lightweight variant YOLOv4-tiny, which reduces the backbone cost for CPU and edge use. COCO [6] is the large 80-class dataset on which the pretrained weights used here were trained. The present project does not train or fine-tune this model. It loads the published YOLOv4-tiny weights through OpenCV DNN, filters the output to a 12-class surveillance allow-list, and reports only that class information that the model actually provides. Real-CCTV detection accuracy is not claimed because no labelled CCTV test set is available.
+\subsection{Multi-Object Tracking}
+
+SORT [7] combined a Kalman filter with Hungarian assignment and became a standard real-time tracking baseline. DeepSORT [8] added a learned appearance descriptor to reduce identity switches after occlusion. ByteTrack [9] improved association by using low-confidence detections in a second matching stage instead of discarding them. NEURAL COMMAND follows these ideas at a smaller scale: a constant-velocity Kalman filter, Hungarian assignment through scipy, a two-stage confident/weak association rule, and a handcrafted 12-bin HSV appearance histogram instead of a deep embedding. The implementation includes a position gate, a duplicate-box guard and a short-gap re-identification rule. It is therefore a lightweight tracker in the SORT/ByteTrack family, not a reproduction of DeepSORT.
+\subsection{Statistical Anomaly Detection and Trajectory Analysis}
+
+Isolation Forest [10] isolates observations with random recursive splits and assigns an anomaly score from average path length, which makes it suitable for unsupervised tabular features. In this project it is fitted online during a run on three movement features (speed, heading change and acceleration), both globally and in a per-track rolling window. The model is small and CPU-friendly, but it can only judge what its input features describe, and its score is not a probability of crime or intent. Trajectory-based methods use paths and motion statistics to describe behaviour. Sun and Yang [11] use multi-timescale trajectory prediction for unsupervised video anomaly detection; that work trains a prediction network, while NEURAL COMMAND computes statistical trajectory summaries (straightness, revisit ratio, cumulative turn and stop time) and feeds them to transparent rules.
+\subsection{Deep Learning and Scene-Aware Video Anomaly Detection}
+
+Deep video anomaly detection learns a model of normal appearance or motion from training video. Hasan et al. [12] trained a convolutional autoencoder to reconstruct normal frames and flagged high reconstruction error. Liu et al. [13] predicted future frames and used prediction error as the anomaly signal. Sultani et al. [14] introduced a multiple-instance learning formulation for weakly labelled real-world surveillance video. Scene-aware work adds context: Sun and Gong [15] use hierarchical semantic contrast for scene-aware anomaly detection, and Cao et al. [16] learn scene-dependent prediction in a latent space. These methods report strong benchmark results but need training data, training time and substantially more computation than a CPU-only deployment usually has. NEURAL COMMAND does not implement any of these deep anomaly networks; it adopts the scene-conditioned idea in a statistical form through online calibration.
+\subsection{Explainability and Evaluation Metrics}
+
+Adadi and Berrada [17] review explainable artificial intelligence and stress that explanations are needed when decisions affect people. NEURAL COMMAND approaches explainability through model design rather than post-hoc attribution: every rule emits a named signal with a description, the Isolation Forest names the feature that deviates most, and the scene channel reports the ratio or angular deviation that caused its score. On the evaluation side, standard multi-object tracking metrics include the CLEAR measures, IDF1 [18] and HOTA [19]. The project implements an evaluation layer for detection precision, recall and F1, anomaly confusion metrics, ROC analysis, mAP, IDF1, HOTA, identity switches and fragmentation. The presence of that layer is not evidence that accuracy has been measured; it has not, because no labelled CCTV ground truth is supplied.
+\subsection{Comparative Summary}
+
+Table I compares fourteen representative approaches from the reviewed literature. The comparison is qualitative because the studies use different datasets, annotations, hardware and evaluation protocols. Numeric accuracy values from those papers are not reproduced here, and no direct numerical comparison with NEURAL COMMAND is possible until a common labelled benchmark is evaluated; Table VII makes that comparison explicit.
+\subsection{Research Gap}
+
+The reviewed work shows a trade-off. Classical methods are transparent and cheap but weak at semantics and contextual judgement. Deep methods learn rich patterns but need training data, labeled or normal-only, and compute that small surveillance deployments may not have. Tracking research provides robust association ideas, yet many anomaly papers evaluate only frame-level labels and do not deliver a review workflow. The gap addressed here is an integrated pipeline that uses existing pretrained detection, learns scene statistics online, combines complementary transparent signals, and exposes evidence through a usable analytics console, while stating clearly that real-world accuracy remains unverified. The system is not presented as a superior anomaly detector; it is a reproducible engineering baseline for further evaluation.
+\begin{table*}[!t]
+\centering
+\caption{COMPARATIVE LITERATURE SURVEY OF SURVEILLANCE, TRACKING AND ANOMALY DETECTION APPROACHES}
+\label{tab:1}
+\fontsize{7.0}{8.7}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.192\textwidth}>{\raggedright\arraybackslash}p{0.192\textwidth}>{\raggedright\arraybackslash}p{0.278\textwidth}>{\raggedright\arraybackslash}p{0.298\textwidth}}
+\toprule
+\textbf{Author and Year} & \textbf{Research Method} & \textbf{Main Contribution} & \textbf{Identified Limitation} \\
+\midrule
+Stauffer and Grimson (1999) [1] & Gaussian-mixture background & Adaptive per-pixel background for motion segmentation & No class or identity; sensitive to dynamic scenes \\
+Viola and Jones (2001) [2] & Boosted Haar cascade & Fast cascade detection with integral features & Handcrafted features; limited object categories \\
+Liu et al. (2008) [10] & Isolation Forest & Fast ensemble outlier scoring on tabular features & Feature engineering needed; no temporal model \\
+Redmon et al. (2016) [3] & YOLO single-stage CNN & Real-time detection in one network pass & Weak on small objects compared with two-stage models \\
+Bewley et al. (2016) [7] & SORT (Kalman and Hungarian) & Simple real-time association baseline & No appearance model; ID switches on occlusion \\
+Hasan et al. (2016) [12] & Convolutional autoencoder & Learns temporal regularity from normal frames & Needs normal training video; opaque errors \\
+Wojke et al. (2017) [8] & DeepSORT & Deep appearance metric reduces ID switches & Requires a separate embedding network \\
+Liu et al. (2018) [13] & Future-frame prediction & Prediction-error baseline with optical flow & Training cost; threshold transfer issues \\
+Sultani et al. (2018) [14] & Deep multiple-instance learning & Weakly labelled anomaly ranking on CCTV & Coarse temporal localisation; no scene baseline \\
+Bochkovskiy et al. (2020) [5] & YOLOv4 and YOLOv4-tiny & Efficient detector variants for GPU and CPU & Pretrained weights; domain shift on CCTV \\
+Zhang et al. (2022) [9] & ByteTrack & Two-stage association using every detection box & Depends on detector and appearance quality \\
+Sun and Yang (2023) [11] & Multi-timescale trajectory prediction & Unsupervised anomaly detection from trajectories & Trained prediction network; needs training video \\
+Sun and Gong (2023) [15] & Hierarchical semantic contrast & Scene-aware contrastive normality learning & Training data and compute required \\
+Cao et al. (2025) [16] & Scene-dependent latent prediction & Scene-conditioned prediction and anticipation & Deep model; heavy training and inference \\
+\bottomrule
+\end{tabular}
+\end{table*}
+\section{Proposed Work}
+\subsection{Problem Formulation}
+
+Let a video source provide frames F\_t for t = 1, ..., n at frame rate f. Each frame is an image of width W and height H. A detector produces a set of detections D\_t = \{d\_1, ..., d\_m\}, where each detection d\_j has a bounding box (x, y, w, h), a centroid c = (x + w/2, y + h/2), an optional class label and confidence. Tracking assigns each detection to an identity k, so that the trajectory of object k is the ordered sequence T\_k = \{(t\_i, c\_i)\}. For each confirmed trajectory, the system computes a movement feature vector at frame t:
+\begin{equation}
+m_t = [v_t,\ \theta_t,\ a_t,\ \Delta_t,\ w_t,\ h_t]
+\label{eq:1}
+\end{equation}
+
+where v\_t is speed in pixels per second, theta\_t is the bearing in degrees, a\_t is acceleration in pixels per second squared, delta\_t is the absolute heading change and (w\_t, h\_t) is the box size. The scene context is a baseline B learned online from the run, containing percentiles of speed, an eight-octant direction histogram and dominant directions. Three scoring functions map the movement and baseline to bounded values: S\_rule(m\_t, B), S\_ML(m\_t) and S\_scene(m\_t, B), each in [0, 1]. The final decision is:
+\begin{equation}
+S_{\mathrm{fused}} = 0.45\,S_{\mathrm{rule}} + 0.35\,S_{\mathrm{ML}} + 0.20\,S_{\mathrm{scene}}
+\label{eq:2}
+\end{equation}
+
+The class label is Normal when S\_fused \textless{} 0.40, Suspicious when 0.40 \textless{}= S\_fused \textless{} 0.75, and Irregular when S\_fused \textgreater{}= 0.75. The output of the system is the tuple (level, fused score, channel scores, rule signals, explanation, track identity, frame index). The objective is to produce this tuple for every observation with predictable latency, and to persist it with the source session. S\_fused is an anomaly score, not a calibrated probability that an act is criminal.
+\subsection{Overall System Architecture}
+
+Fig. 1 shows the implemented architecture. A source adapter provides frames either from a bundled sample, an uploaded video job, a browser webcam session or an RTSP capture. Every frame passes through the same preprocessing and detection interface. A detection router chooses the appropriate detector, the track manager associates detections across frames, and the feature extractor produces per-observation and per-trajectory descriptors. The calibrator observes the run and builds the scene baseline. The rule engine, Isolation Forest and scene-relative scorer evaluate each confirmed object, and the fusion component combines the three scores. Zone logic adds entry, exit, dwell and repeat events. Evidence is persisted in SQLite, served by FastAPI and displayed in the React console. The pipeline scores the current frame before it updates calibration with that frame, which prevents the current observation from defining its own baseline.
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig01_system_architecture.pdf}
+\caption{Complete NEURAL COMMAND system architecture, from video inputs through the three detection routes, tracking, calibration, three anomaly channels and weighted fusion to persistence and the analytics console.}
+\label{fig:1}
+\end{figure*}
+\subsection{Video Acquisition and Preprocessing}
+
+Recorded video enters through a job API. Uploads are validated by file extension, MIME type, magic bytes, container match and a real decode check before a job is accepted. Bundled files under samples/ are marked as synthetic demonstration inputs. A non-synthetic file is probed on its first 12 frames with YOLO; if any allow-listed object is found, the run uses YOLO, otherwise it falls back to the colour/contour engine. Browser webcam frames are captured with getUserMedia over HTTPS or localhost and posted to the live API. RTSP capture is a separate path that reads frames with OpenCV and adds moving-foreground candidates. The demo videos are generated synthetic clips and are not a CCTV benchmark.
+
+Preprocessing is shared. OpenCV decodes each frame as uint8 BGR, a Gaussian blur with kernel 5 reduces sensor noise, and HSV and grayscale representations are produced. For colour segmentation, morphological opening with a 3 x 3 kernel removes thin noise and small blobs below 150 px are dropped. Detection-specific preparation then applies a 512 x 512 blob for YOLO, an HSV threshold mask for colour detection or a KNN foreground mask for live motion. Preprocessing reduces spurious candidates and gives every detector a consistent input (Fig. 2).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig02_acquisition_preprocessing.pdf}
+\caption{Video acquisition and shared preprocessing workflow, including the frame-validity check.}
+\label{fig:2}
+\end{figure}
+\subsection{Object Detection}
+\subsubsection{Pretrained YOLOv4-tiny}
+
+The real-footage detector loads models/yolov4-tiny.weights, models/yolov4-tiny.cfg and models/coco.names with OpenCV [20] cv2.dnn.readNetFromDarknet and runs on CPU by default. The model was trained on COCO by its original authors; this project performs no training and no fine-tuning. Each frame is converted with blobFromImage at 512 x 512 input with RGB channel order and 1/255 scaling. The network output is filtered as follows. A detection is confident at score \textgreater{}= 0.25, kept as an uncertain observation with no class name when 0.15 \textless{}= score \textless{} 0.25, and discarded below 0.15. Boxes smaller than 16 px per side or larger than 95 percent of the frame are rejected. Non-maximum suppression uses IoU threshold 0.45, at most 40 boxes are kept, and only the 12-class surveillance allow-list is reported: person, backpack, handbag, suitcase, umbrella, chair, bench, car, truck, bus, motorbike and bicycle. A missing model file is non-fatal; the run falls back to colour/contour detection and readiness reports the model as unavailable.
+\subsubsection{HSV Colour and Contour Detection}
+
+Synthetic samples and fallback runs use HSV colour thresholding. Six colour ranges are configured in ColorDetectionConfig: red (with hue wrap-around near 0), orange, yellow, green, magenta and blue. cv2.inRange produces a binary mask per range, the red range is built as the union of two intervals, and contours are extracted from each cleaned mask. Contours with area below 120 px or above 120000 px are rejected. Shape classification uses cv2.approxPolyDP with epsilon equal to 0.02 times the contour perimeter, a circularity test 4 pi A / P\textasciicircum{}2 \textgreater{}= 0.80 for circles, three vertices for triangles, four vertices for squares or rectangles by aspect ratio, and a polygon label otherwise. This route reports colour and shape only, with no semantic class. It exists for synthetic demonstration and as a fallback when YOLO finds no allowed object.
+\subsubsection{KNN Motion Detection}
+
+Live webcam and RTSP sessions add cv2.createBackgroundSubtractorKNN moving-foreground masks. Connected regions become candidate boxes that are merged with detector boxes, with duplicate suppression at IoU 0.35. KNN is used only on these live paths; file jobs use YOLO or colour/contour depending on the probe result. The three routes are not identical detectors, and every reported result identifies which route produced it (Fig. 3).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig03_object_detection.pdf}
+\caption{Object-detection route selection and candidate handling for synthetic samples, uploaded files and live sources.}
+\label{fig:3}
+\end{figure}
+\subsection{Multi-Object Tracking}
+
+Tracking associates detections over time and maintains one identity per object. The tracker has four parts: a Kalman prediction, a cost matrix, Hungarian assignment and a track life cycle. Each new track receives a 6-dimensional constant-velocity state:
+\begin{equation}
+\mathbf{X} = [c_x,\ c_y,\ w,\ h,\ v_x,\ v_y]^{\mathsf{T}}
+\label{eq:3}
+\end{equation}
+
+The transition matrix adds velocity to position with dt = 1 frame and leaves size and velocity states in place. Prediction and update follow the standard linear Kalman equations:
+\begin{equation}
+\mathbf{X}^{-} = \mathbf{F}\mathbf{X},\quad \mathbf{P}^{-} = \mathbf{F}\mathbf{P}\mathbf{F}^{\mathsf{T}} + \mathbf{Q}
+\label{eq:4}
+\end{equation}
+\begin{equation}
+\mathbf{K} = \mathbf{P}^{-}\mathbf{H}^{\mathsf{T}}(\mathbf{H}\mathbf{P}^{-}\mathbf{H}^{\mathsf{T}} + \mathbf{R})^{-1}
+\label{eq:5}
+\end{equation}
+
+The measurement is Z = [cx, cy, w, h], H selects the four measured states, R is 12 times the identity and the process noise Q is diagonal 0.1 with velocity variance 2.0. The initial covariance is 20 times the identity. The filter smooths box jitter and predicts a plausible position when a detection is missed. It follows Kalman's linear formulation [21].
+
+Association is solved per frame. For every live track i and detection j the cost is:
+\begin{equation}
+C_{ij} = d(c_i,c_j) - 20\,\mathrm{IoU}(i,j) + 25\,d_{\mathrm{hist}}(h_i,h_j)
+\label{eq:6}
+\end{equation}
+
+where d is the centroid distance in pixels, IoU rewards box overlap and d\_hist is half the L1 distance between normalised 12-bin HSV histograms of the box interior (8 hue bins and 4 saturation bins). Hungarian assignment [22] through scipy.optimize.linear\_sum\_assignment finds the minimum-cost one-to-one assignment. Matching uses two stages: confident detections (confidence \textgreater{}= 0.45, or no score for colour/motion candidates) are associated first with a 120 px gate; remaining tracks are then matched to weak detections (confidence \textgreater{}= 0.15) with a gate of max(20, 0.75 x 120) = 90 px. A pair beyond the gate is rejected even if the solver selected it.
+
+The life cycle is explicit. A new track starts with one hit; a matched frame increments hits and resets misses; an unmatched frame increments misses. A track is confirmed after 3 consecutive hits in file runs or 2 in live runs, and is archived after more than 12 missed frames while its predicted box continues to coast. The class label is the majority vote of matched detections, and confidence decays slowly so one poor frame does not rename a track. A duplicate-box guard prevents an overlapping unmatched detection from starting a second identity at IoU \textgreater{} 0.35. Trajectories store at most 400 positions. When a confirmed track is lost, a short-gap re-identification step may recover it: the dead track and the new detection must both have an appearance descriptor, the gap must be at most 45 frames, the centroid distance must be at most 240 px, the histogram distance at most 0.35, and the class names must be compatible when both are known. The candidate with the smallest similarity plus normalised distance is recovered (Fig. 4).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig04_tracking.pdf}
+\caption{Multi-object tracking workflow: Kalman prediction, two-stage association, Hungarian assignment, life cycle and appearance-assisted Re-ID.}
+\label{fig:4}
+\end{figure}
+\subsection{Movement Feature Extraction and Trajectory Analysis}
+
+For each tracked object the feature extractor computes a per-observation snapshot from the last two distinct trajectory positions. With displacement (dx, dy) and elapsed time dt between consecutive positions, speed and bearing are:
+\begin{equation}
+v = \frac{\sqrt{\Delta x^2 + \Delta y^2}}{\Delta t},\quad \theta = \mathrm{atan2}(-\Delta y,\Delta x)
+\label{eq:7}
+\end{equation}
+
+Bearing follows the image convention: 0 degrees points right and angles increase counter-clockwise because image y grows downwards. Acceleration is computed from two windows of five frames to reduce pixel-quantisation noise: the mean speed of the most recent window minus the mean speed of the previous window, divided by the mean window duration. Heading change is the absolute wrapped difference between the current and previous bearing, in [0, 180]. These values form the vector in (1).
+
+A second level summarises the whole trajectory. Path length L is the sum of segment lengths, net displacement D is the distance from first to last point, and straightness is D / L. Dwell time is the time between the first and last point, and stop time is the number of samples with speed below 5 px/s divided by the frame rate. Revisit ratio is 1 minus unique cells over total cells on an 8 x 8 grid normalised to the track's own extent, which detects back-and-forth and circular paths without depending on camera distance. Cumulative turn is the sum of absolute heading changes. The movement analyser adds smoothed speed and heading, stops, turns, repeated paths, back-and-forth movement, circular motion, loitering, nearest-object distance, group movement, dwell time and an end reason (left view, detector miss or occlusion). These descriptors are interpretable by construction and feed the rules and explanations (Fig. 5).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig05_movement_features.pdf}
+\caption{Movement-feature extraction at per-observation and trajectory level, and the downstream use of each feature set.}
+\label{fig:5}
+\end{figure}
+\subsection{Scene-Aware Online Calibration}
+
+ScenarioCalibrator observes the current run and learns what normal movement looks like in that scene. It stores positive speed samples in a bounded deque of at most 6000 values, records distinct track identifiers, accumulates observed seconds and counts headings in eight octants (E, NE, N, NW, W, SW, S, SE). Calibration becomes ready only when all three conditions hold: at least 2 distinct tracks, at least 12.0 observed seconds and at least 30 movement samples. The condition is deliberately conjunctive, so a long static video or a single fast object cannot produce a baseline by itself.
+
+The scene statistics are the 10th, 50th and 90th speed percentiles, mean, standard deviation, the normalised octant histogram, the moving fraction and the dominant directions. A direction is dominant when its octant share is at least 20 percent, and at most the two strongest directions are retained. Flow share is the total share of the dominant octants. The baseline is saved as a versioned JSON snapshot in calibration\_snapshots together with the readiness parameters. Optional camera scene profiles store camera-level calibration records that can be built from samples or imported from a session.
+
+Scene-relative scoring compares one observation with the ready baseline. If speed exceeds 1.5 times p90 the score gains 0.4; if it exceeds 1.2 times p90 it gains 0.2; if it is below p50 / 4 and above 1 px/s it gains 0.2. If the flow share is at least 0.30 and the heading is more than 70 degrees from every dominant heading, the score gains 0.3; if there is no strong dominant flow but the heading is more than 115 degrees from the nearest dominant heading, it gains 0.15. The contributions are summed and clamped to [0, 1]. Because calibration is per run, a new scene needs a short warm-up before scene scores become informative (Fig. 6).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig06_scene_calibration.pdf}
+\caption{Online scene-calibration workflow: sample accumulation, readiness check, movement statistics, directional flow estimation and versioned snapshot.}
+\label{fig:6}
+\end{figure}
+\subsection{Multi-Channel Anomaly Detection}
+
+Three independent channels score each confirmed observation. They use different evidence and fail in different ways, which is the reason for combining them. None of the channels is a trained deep anomaly network.
+\subsubsection{Rule-Based Anomaly Detection}
+
+The rule engine in src/anomaly/rules.py evaluates interpretable movement signals. Each fired signal has a name, a bounded severity in [0, 1] and a plain-text description. The implemented movement rules are:
+\begin{itemize}
+\item excessive\_speed: speed is at least 1.6 times the calibrated p90 when at least 20 samples exist; severity = min(1, 0.5 + 0.5 (ratio - 1.6) / 1.4).
+\item direction\_against\_flow: calibration is ready, flow share \textgreater{}= 0.30, the heading is more than 70 degrees from every dominant heading, and the object's own octant holds less than 25 percent of observations.
+\item erratic\_heading: absolute heading change \textgreater{}= 45 degrees; severity rises linearly from 0.3 and saturates at 1.0.
+\item sudden\_acceleration: absolute acceleration \textgreater{}= 1200 px/s\textasciicircum{}2; severity = min(1, |a| / 4000 + 0.25). The threshold is above detector-box jitter.
+\item loitering: dwell \textgreater{}= 3.0 s, net displacement \textless{}= 1.5 times the object size, and mean speed \textless{} 25 px/s; severity grows with dwell time.
+\item sudden\_stop: mean speed \textgreater{}= 60 px/s in the track history, current speed \textless{}= 5 px/s and stop time \textgreater{}= 1.0 s.
+\item repeated\_passage: at least 12 points and revisit ratio \textgreater{}= 0.35; severity = min(1, 0.3 + revisit ratio).
+\item circular\_motion: at least 12 points, cumulative turn \textgreater{}= 540 degrees and straightness \textless{} 0.5; severity = min(1, 0.3 + turn / 1800).
+\item close\_proximity: nearest tracked object within 60 px; severity rises as distance falls.
+\item zone rules: zone\_violation for configured dwell, plus restricted\_entry, staff\_only\_presence, excessive\_dwell, repeated\_entry, zone\_access\_violation and zone\_unusual\_movement from the zone context.
+\end{itemize}
+
+Signals are sorted by descending severity and aggregated with a decay factor: S\_rule = min(1, sum\_i severity\_i x 0.7\textasciicircum{}(i-1)). The strongest signal therefore dominates while additional signals add moderated support. The rule channel is transparent, but its thresholds are engineering defaults rather than learned optima.
+\subsubsection{Isolation Forest}
+
+The second channel uses scikit-learn [23] and its Isolation Forest [10] on three features: speed, heading change and acceleration. It is fitted online during the run, not on a labelled dataset. A global buffer holds at most 2000 observations, and each track has a rolling window of 40 observations. The forest is refitted when at least 30 observations exist and either no model exists or 60 new observations have arrived. Fitting uses RobustScaler, 80 isolation trees, contamination 0.08 and random\_state 0. The forest's decision\_function value df is mapped to a global score:
+\begin{equation}
+S_{\mathrm{global}} = \mathrm{clip}\left(0.5 - \frac{\mathrm{df}}{0.4}\times 0.5,\ 0,\ 1\right)
+\label{eq:8}
+\end{equation}
+
+A per-track score is computed when the track has at least 10 of its own samples. For each feature, the absolute deviation from the track median is divided by the track's interquartile range (floored at 1.0); the maximum robust deviation z\_max is mapped as min(1, z\_max / 4). The channel score is max(S\_global, S\_track). When the score is at least 0.35, the explanation names the feature with the largest robust deviation and whether it is above or below the learned median. This is online statistical model fitting, not neural-network training.
+\subsubsection{Scene-Relative Scoring}
+
+The third channel is the scene-relative score described in Section III-G. It contributes only when calibration is ready. It expresses how far the object's speed and heading depart from the learned scene envelope and dominant flow. A scene that has not calibrated receives a score of 0.0 with the note 'insufficient calibration', so the system does not assert an expected behaviour that it has not learned (Fig. 7).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig07_anomaly_channels.pdf}
+\caption{Multi-channel anomaly-detection workflow: three independent channel scores, weighted fusion, classification and evidence generation.}
+\label{fig:7}
+\end{figure}
+\subsection{Weighted Anomaly Fusion}
+
+AnomalyFusion combines the three bounded channel scores with fixed weights: 0.45 for rules, 0.35 for the Isolation Forest score and 0.20 for the scene-relative score (2). The weights are tunable defaults and are not learned from data. The fused score maps to three qualitative levels using thresholds 0.40 and 0.75:
+\begin{equation}
+\mathrm{Normal}: S<0.40;\ \mathrm{Suspicious}: 0.40\le S<0.75;\ \mathrm{Irregular}: S\ge 0.75
+\label{eq:9}
+\end{equation}
+
+The interpretation is operational: a low score means that the observation is consistent with the learned baseline and the rule set, while a high score means that multiple or strong signals fired and the observation should be reviewed. The score is not the probability of a crime and it does not establish intent. As a numeric illustration, take channel scores S\_rule = 0.90, S\_ML = 0.20 and S\_scene = 0.40. Then S\_fused = 0.45 x 0.90 + 0.35 x 0.20 + 0.20 x 0.40 = 0.405 + 0.070 + 0.080 = 0.555, which is Suspicious. With S\_rule = 0.95, S\_ML = 0.85 and S\_scene = 0.75 the fused value is 0.4275 + 0.2975 + 0.1500 = 0.875, which is Irregular. The explanation generator then lists the highest-severity rule signals, the Isolation Forest note when S\_ML \textgreater{} 0.40, and the scene note when S\_scene \textgreater{} 0.30 (Fig. 8).
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig08_fusion.pdf}
+\caption{Weighted anomaly fusion: channel weights, classification bands and a worked score calculation.}
+\label{fig:8}
+\end{figure}
+\subsection{Zone-Based Event Analysis}
+
+Zones are configured in relative frame coordinates and may be rectangles or polygons. A typed zone life cycle tracks entry, exit, dwell, repeated visits and movement inside the zone. Each event carries a session, zone, track, frame, time, dwell value, severity and structured payload in zone\_events. Rectangular zones use simple coordinate containment; polygon zones use a point-in-polygon test. Zones are disabled by default and can be enabled and edited before a run.
+
+Zone policy is configurable. A zone may declare allowed object classes, a zone type such as monitored, restricted or staff\_only, an entry alert, a dwell threshold and a cooldown. A class violation is reported as 'object class is not in the allowed classes'; it is not described as an unauthorised person. Role-based authorization has no identity source in this build, so a role rule without a role source remains unverified and does not produce a violation. Dwell, repeated entry and unusual movement inside a zone can fire rules; per-zone cooldowns prevent one long dwell from emitting a signal on every frame. The system does not perform face recognition, employee identity verification or automatic authorization.
+\subsection{Evidence and Explainability}
+
+Every elevated observation can produce a structured evidence record in anomaly\_evidence. The payload contains the classification, fused score, rule score, ML score, scene score, detector confidence, the applicable rule, observed behaviour, expected behaviour, a confidence note, measurements with units and sources, the object label, the camera or session name, an explanation line list and a recommended action. Expected behaviour is stated only when calibration or a zone threshold is available; otherwise the record says that no baseline was available. The confidence note states that all channel values are bounded anomaly scores, not probabilities.
+
+Elevated records are grouped into alert episodes in alert\_episodes with a start and end frame, repeated count, severity, level and review status. Reviewers can mark anomalies or alerts as reviewed through the console; review rows are stored in anomaly\_reviews and alert\_reviews, and audit entries are stored in audit\_log. Explanations are generated at the observation level and remain attached to reviewable records. This makes the decision traceable to a rule, a feature deviation or a scene deviation, while keeping the human reviewer in control.
+\subsection{Database and Application Integration}
+
+SQLite is the only supported store; a PostgreSQL URL is explicitly refused with an explanatory error. The schema (version 8) contains identity and configuration tables (users, auth\_sessions, cameras, scene\_profiles, zones, session\_scene\_bindings, camera\_calibrations), run data (run\_stats, track\_summaries, track\_points, track\_movement, track\_events, calibration\_snapshots, detection\_coverage), anomaly and review data (anomaly\_evidence, anomaly\_reviews, alert\_episodes, alert\_reviews, zone\_events), evaluation data (ground\_truth, tracking\_ground\_truth, evaluation\_runs), and operational tables (audit\_log, login\_attempts, schema\_migrations). A session write is performed in one transaction.
+
+FastAPI validates authentication, CSRF tokens and role permissions, and exposes routes for auth, sessions, tracks, anomalies, scene, zones, cameras, live, RTSP, jobs, evaluation, benchmarks, reports, backups, status and monitoring. The React 19 and TypeScript console calls the versioned API under /api/v1 and includes Command Overview, Video Studio, Track Explorer, Anomaly Center, Scene Intelligence, Zone Control, Camera Management, Scene Profiles, Evaluation and Reports, System Settings, Access and Audit, and System Status pages. The browser never accesses SQLite directly (Figs. 9 and 10). Table II summarises the functional modules.
+\begin{table}[!t]
+\centering
+\caption{NEURAL COMMAND FUNCTIONAL MODULES}
+\label{tab:2}
+\fontsize{6.7}{8.4}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.182\columnwidth}>{\raggedright\arraybackslash}p{0.240\columnwidth}>{\raggedright\arraybackslash}p{0.298\columnwidth}>{\raggedright\arraybackslash}p{0.240\columnwidth}}
+\toprule
+\textbf{Module} & \textbf{Technique / Technology} & \textbf{Primary Function} & \textbf{Output} \\
+\midrule
+\addlinespace[1.5pt]
+\multicolumn{4}{@{}l}{\textbf{DETECTION AND INPUT}} \\
+\addlinespace[0.5pt]
+Input validation & Extension, MIME, magic bytes and decode check & Validate and classify the video source & Source or error \\
+Preprocessing & Blur, HSV/gray conversion, morphology & Clean frames and remove small blobs & Processed frame and masks \\
+YOLO detector & Pretrained YOLOv4-tiny, OpenCV DNN & Detect 12 allowed object classes & Boxes, class, confidence \\
+Colour/contour detector & Six HSV ranges; contour and shape analysis & Detect synthetic or fallback objects & Boxes, colour, shape \\
+KNN motion detector & Background subtraction on live paths & Supply live motion candidates & Motion boxes \\
+\addlinespace[1.5pt]
+\multicolumn{4}{@{}l}{\textbf{TRACKING AND FEATURES}} \\
+\addlinespace[0.5pt]
+Track manager & Kalman filter; Hungarian assignment; HSV Re-ID & Maintain identities and trajectories & Confirmed tracks \\
+Feature extractor & Speed, heading, acceleration, trajectory statistics & Measure movement per observation and track & Snapshots and summaries \\
+\addlinespace[1.5pt]
+\multicolumn{4}{@{}l}{\textbf{SCENE CALIBRATION}} \\
+\addlinespace[0.5pt]
+Scene calibrator & Online percentiles; 8-octant direction histogram & Learn the per-run scene baseline & SceneStats and snapshot \\
+\addlinespace[1.5pt]
+\multicolumn{4}{@{}l}{\textbf{ANOMALY ANALYSIS}} \\
+\addlinespace[0.5pt]
+Rule engine & Bounded-severity movement and zone rules & Produce interpretable anomaly signals & Rule score and signals \\
+Isolation Forest & Online global and per-track outlier models & Score statistical novelty & ML score and top feature \\
+Scene-relative scorer & Deviation from learned speed and flow & Score scene-conditioned deviation & Scene score and note \\
+Fusion and explanation & Weighted sum; level thresholds; explanation lines & Combine channels and explain the level & Fused score, level, reasons \\
+Zone/event analyser & Rectangle and polygon containment; typed policy & Detect entry, exit, dwell and repeats & Zone events \\
+\addlinespace[1.5pt]
+\multicolumn{4}{@{}l}{\textbf{STORAGE AND SERVICE}} \\
+\addlinespace[0.5pt]
+Persistence & Single-transaction SQLite writes & Store sessions, evidence and reviews & Database rows \\
+FastAPI backend & Auth, RBAC, jobs, live sessions, queries, reports & Expose the analytics service & JSON, media and files \\
+\addlinespace[1.5pt]
+\multicolumn{4}{@{}l}{\textbf{VISUALIZATION}} \\
+\addlinespace[0.5pt]
+React console & TypeScript dashboard and review views & Present and review results & Interactive views \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig09_end_to_end.pdf}
+\caption{Complete user-facing workflow from the dashboard and video selection to stored results and dashboard visualization.}
+\label{fig:9}
+\end{figure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig10_integration.pdf}
+\caption{Integration of the React console, FastAPI backend, engine services and SQLite database, with cross-cutting security and operations.}
+\label{fig:10}
+\end{figure}
+\section{Experimentation, Analysis, And Results}
+\subsection{Experimental Environment}
+
+Performance values in this section come from the project's Stage 13 performance report, measured on 2026-12-15 with scripts/benchmark\_performance.py. The report describes a Linux gVisor environment with Python 3.12.3, OpenCV 4.14.0 (CPU build) and two logical CPU cores. The CPU model is not exposed in that environment and is therefore reported as unknown. Process RSS at report time was 624.7 MiB. The benchmark machine is a cloud CPU container, not the developer's local computer, so absolute values apply to that environment. Table III lists the verified environment and configuration.
+\subsection{Dataset and Input Description}
+
+The repository contains no labelled real-world CCTV training or test dataset. COCO [6] is the original 80-class dataset of the pretrained YOLOv4-tiny weights; only the class-name file and weights are present, not COCO images. Three bundled clips were generated locally by scripts/generate\_samples.py with drawn coloured shapes: normal\_traffic.mp4, anomaly\_clip.mp4 and tiny\_noise.mp4. They are demonstration and software-test inputs, not a public CCTV benchmark. User-uploaded videos are runtime analysis inputs and are not accumulated as a training set. The datasets folder contains only a README, annotation instructions and a manifest template; the labelled clips, annotations and manifest are intentionally excluded from version control.
+
+The synthetic clips exercise the colour/contour route and the anomaly logic under controlled motion. The YOLOv4-tiny benchmark exercises the real model path on 640x360 and 1280x720 frames at two input sizes. The software tests exercise the API, database and engine contracts. None of these establishes real-world detection or anomaly accuracy.
+\begin{table}[!t]
+\centering
+\caption{EXPERIMENTAL ENVIRONMENT AND VERIFIED CONFIGURATION}
+\label{tab:3}
+\fontsize{7.0}{8.7}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.240\columnwidth}>{\raggedright\arraybackslash}p{0.384\columnwidth}>{\raggedright\arraybackslash}p{0.336\columnwidth}}
+\toprule
+\textbf{Parameter} & \textbf{Configuration} & \textbf{Description} \\
+\midrule
+Platform & Linux 4.19.0-gvisor, x86\_64, glibc 2.39 & Cloud CPU container \\
+Python and OpenCV & Python 3.12.3; OpenCV 4.14.0 (CPU build) & No GPU used \\
+CPU and memory & 2 logical cores; model not reported; RSS 624.7 MiB & Values from the performance report \\
+Detector & YOLOv4-tiny, COCO-pretrained, OpenCV DNN & Default input 512; optional 416; no fine-tuning \\
+Detection thresholds & Confident \textgreater{}= 0.25; floor 0.15; NMS IoU 0.45 & Minimum box 16 px; maximum 40 boxes \\
+Allowed classes & 12-class allow-list & person, backpack, handbag, suitcase, umbrella, chair, bench, car, truck, bus, motorbike, bicycle \\
+Colour detector & HSV ranges: red, orange, yellow, green, magenta, blue & Contour area 120-120000 px \\
+Tracker & Kalman q = 2.0, R = 12.0; gate 120 px & Minimum hits 3 file / 2 live; max age 12 frames; 400 trajectory points \\
+Appearance and Re-ID & 12-bin HSV histogram; cost weight 25 & Re-ID gap \textless{}= 45 frames; distance \textless{}= 240 px; hist \textless{}= 0.35 \\
+Calibration & Ready at \textgreater{}= 2 tracks, \textgreater{}= 12.0 s, \textgreater{}= 30 samples & 8 octants; dominant share \textgreater{}= 20\% \\
+Anomaly fusion & Weights 0.45 / 0.35 / 0.20; bands 0.40 / 0.75 & Rule, Isolation Forest and scene-relative scores \\
+Isolation Forest & 80 trees; contamination 0.08; refit every 60 observations & Global buffer 2000; per-track window 40 \\
+Persistence and UI & SQLite schema version 8; FastAPI; React 19 + TypeScript & Single-writer database; Vite console \\
+Test tooling & pytest; Vitest and Testing Library; deployment script & Backend, frontend and deployment checks \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}{\fontsize{6.2}{7.4}\selectfont\itshape Source: docs/PERFORMANCE\_REPORT.md, docs/FINAL\_QA\_REPORT.md and repository configuration.}
+\end{table}
+\subsection{Experimental Setup}
+
+A recorded-video run proceeds as follows. The source is validated and assigned a session identifier. Frames are decoded in order, preprocessed and passed to the selected detector. The tracker predicts and associates tracks, the feature extractor updates movement snapshots, and the current frame is scored against the calibration baseline that exists before that frame is added to calibration. For each confirmed track the rule engine, Isolation Forest and scene-relative scorer return channel values; fusion returns a level and explanation; zone logic updates zone events. The pipeline draws boxes, identifiers, trails and levels on preview frames and writes the session to SQLite in one transaction. Uploaded videos run as background jobs with progress over WebSocket. The synthetic clips were analysed end to end with session persistence; the 300-frame and 420-frame runs are the source of Table IV. The YOLO benchmark in Table V measures model inference separately, because the synthetic clips do not invoke YOLO.
+\subsection{Measured Processing Performance}
+
+Table IV reports end-to-end processing for the two synthetic clips. normal\_traffic.mp4 (300 frames) was processed at 26.02 frames per second (38.4 ms per frame, 11.809 s end to end). anomaly\_clip.mp4 (420 frames) was processed at 22.58 frames per second (44.3 ms per frame, 18.960 s end to end). Their database save times were 0.221 s and 0.267 s. Both clips used the colour/contour engine, not YOLO; these figures therefore describe the classical path and the surrounding pipeline, not deep-detector throughput (Fig. 11).
+\begin{table}[!t]
+\centering
+\caption{SYNTHETIC VIDEO PROCESSING RESULTS (COLOUR/CONTOUR ROUTE)}
+\label{tab:4}
+\fontsize{7.0}{8.7}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.326\columnwidth}>{\centering\arraybackslash}p{0.125\columnwidth}>{\centering\arraybackslash}p{0.192\columnwidth}>{\centering\arraybackslash}p{0.173\columnwidth}>{\centering\arraybackslash}p{0.144\columnwidth}}
+\toprule
+\textbf{Video} & \textbf{Frames} & \textbf{Processing FPS} & \textbf{Latency (ms/frame)} & \textbf{Total Time (s)} \\
+\midrule
+normal\_traffic.mp4 & 300 & 26.02 & 38.4 & 11.809 \\
+anomaly\_clip.mp4 & 420 & 22.58 & 44.3 & 18.960 \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}{\fontsize{6.2}{7.4}\selectfont\itshape End-to-end runs with SQLite persistence on the two-core CPU host. Source: docs/PERFORMANCE\_REPORT.md.}
+\end{table}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig21_throughput.pdf}
+\caption{Measured end-to-end processing throughput for the two synthetic colour/contour clips.}
+\label{fig:11}
+\end{figure}
+
+Table V reports YOLOv4-tiny inference measured on the two-core CPU environment. At 512 input, inference reached 12.74 FPS on 640x360 frames (78.5 ms per frame) and 12.47 FPS on 1280x720 frames (80.2 ms per frame). The optional 416 input reached 16.52 and 18.34 FPS respectively. The default remains 512 because the accuracy trade-off of 416 has not been measured on labelled footage; a higher frame rate alone is not evidence of acceptable detection quality. The model is loaded once per process and inference is serialised behind a lock because the OpenCV DNN network is not thread-safe (Fig. 12).
+\begin{table}[!t]
+\centering
+\caption{YOLOV4-TINY INFERENCE PERFORMANCE (PRETRAINED COCO MODEL, CPU)}
+\label{tab:5}
+\fontsize{7.0}{8.7}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.230\columnwidth}>{\centering\arraybackslash}p{0.173\columnwidth}>{\centering\arraybackslash}p{0.202\columnwidth}>{\centering\arraybackslash}p{0.202\columnwidth}>{\centering\arraybackslash}p{0.154\columnwidth}}
+\toprule
+\textbf{Resolution} & \textbf{Input Size} & \textbf{Inference FPS} & \textbf{Latency (ms/frame)} & \textbf{Peak Memory (MiB)} \\
+\midrule
+640x360 & 512 & 12.74 & 78.5 & 517.1 \\
+640x360 & 416 & 16.52 & 60.5 & 517.1 \\
+1280x720 & 512 & 12.47 & 80.2 & 523.4 \\
+1280x720 & 416 & 18.34 & 54.5 & 523.4 \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}{\fontsize{6.2}{7.4}\selectfont\itshape Resolution and input size are in pixels. Pretrained COCO model via OpenCV DNN on two logical CPU cores. Accuracy at input 416 is NOT YET MEASURED. Source: docs/PERFORMANCE\_REPORT.md.}
+\end{table}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig22_yolo_performance.pdf}
+\caption{Pretrained YOLOv4-tiny CPU inference: (a) FPS and (b) milliseconds per frame for four configurations.}
+\label{fig:12}
+\end{figure}
+
+Resource use is shown in Fig. 13. The YOLO runs consumed 138.5 to 152.9 percent of one core and held a peak RSS of 517.1 to 523.4 MiB. The synthetic runs consumed 112.1 to 122.4 percent of one core with peaks of 576.7 and 616.2 MiB, which includes session storage. CPU values above 100 percent indicate that OpenCV used more than one logical core; they are not an error. The values confirm that the pipeline is CPU-feasible at about 12.5 YOLO inference FPS on this two-core host, but they do not establish real-time operation on every camera resolution or on lower-power hardware.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig23_resources.pdf}
+\caption{Measured resource use: (a) CPU as percent of one core and (b) peak resident memory for each workload.}
+\label{fig:13}
+\end{figure}
+
+HTTP latency was measured against a live server on the same benchmark host. Mean latency was 5.0 ms for /health, 5.5 ms for /api/v1/auth/status, 13.0 ms for /api/v1/sessions, 8.4 ms for /api/v1/performance, 10.1 ms for /api/v1/cameras and 31.5 ms for /api/v1/system. These are API response measurements for an authenticated local server, not end-to-end video analysis times.
+\subsection{Software Testing and Validation}
+
+Table VI summarises the recorded software verification results. The backend suite ran 477 tests across 38 test modules and reported 477 passed, 0 failed and one warning in 130.24 s. The frontend suite ran 31 test files and reported 212 tests passed; TypeScript type checking exited with status 0 and the production build succeeded. A local production-mode deployment check passed 22 of 22 checks, and a restart persistence check passed 10 of 10. These results verify software contracts, persistence, authentication, queue bounds and UI behaviour. They are not model-accuracy measurements.
+\begin{table}[!t]
+\centering
+\caption{SOFTWARE TESTING AND VALIDATION}
+\label{tab:6}
+\fontsize{7.0}{8.7}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.192\columnwidth}>{\raggedright\arraybackslash}p{0.230\columnwidth}>{\raggedright\arraybackslash}p{0.365\columnwidth}>{\centering\arraybackslash}p{0.173\columnwidth}}
+\toprule
+\textbf{Component} & \textbf{Test Category} & \textbf{Verified Result} & \textbf{Status} \\
+\midrule
+Backend & Unit and API tests & 477 passed, 0 failed, 1 warning (130.24 s) & Passed \\
+Frontend & Unit and component tests & 212 passed in 31 test files & Passed \\
+Frontend & Type checking & TypeScript strict check, exit code 0 & Passed \\
+Frontend & Production build & Vite production bundle built & Passed \\
+Deployment & Production-mode checks & 22 of 22 checks passed & Passed \\
+Persistence & Restart recovery & 10 of 10 checks passed & Passed \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}{\fontsize{6.2}{7.4}\selectfont\itshape Source: docs/FINAL\_QA\_REPORT.md. Passing software tests does not establish detection, tracking or anomaly accuracy.}
+\end{table}
+\subsection{Accuracy and Evaluation Limitations}
+
+Real-world accuracy has not yet been measured because a labelled CCTV ground-truth dataset is not currently available. The API reports accuracy\_status as NOT YET MEASURED until a verified test split exists. No detection precision, recall, F1, mAP, ROC-AUC, tracking HOTA, IDF1 or anomaly confusion matrix is reported in this paper, because reporting any of them without labelled experiments would be inaccurate.
+
+The implemented evaluation framework is ready for that work. Ground truth uses an object-centric JSON schema, and predictions are frame-centric with track identifier, box, level and optional category. Matching is one-to-one per frame at IoU \textgreater{}= 0.5 by default. The framework computes detection precision, recall and F1, mean matched IoU, anomaly confusion matrix, anomaly precision, recall, F1 and false-positive rate, ROC curve and ROC-AUC when valid labels exist, mAP when class-labelled ground truth is supplied, tracking IDF1, HOTA, identity switches and track fragmentation. The presence of code for a metric is not a result. The only defensible statement is that the framework can measure these quantities once lawful, annotated test data is provided.
+\subsection{Experimental Result Analysis}
+
+The stored session anomaly\_clip.mp4 in data/app\_data.db contains 1,031 elevated evidence rows across four tracks (frames 3 to 419). The dashboard for the same run reports 1,060 total observations, split into 29 Normal, 993 Suspicious and 38 Irregular observations. The difference is expected: the evidence table stores elevated observations, while the Normal count comes from the complete observation stream. This run is a synthetic colour/contour demonstration; it shows that the pipeline produces consistent, reviewable outputs, not that real CCTV anomalies are detected with any particular accuracy.
+
+Fig. 14 shows the distribution of the 1,031 stored fused scores. Values range from 0.416 to 0.860, with most observations in the Suspicious band and 38 observations at or above the 0.75 Irregular threshold. The distribution is unimodal around 0.55, which matches the dominant contribution of sustained rule signals in this clip. Fig. 15 shows the same scores over time. The per-frame maximum rises from about 0.42 at the start to roughly 0.55-0.60 in the early middle, reaches peaks near 0.80 and 0.86 in later segments, and falls back between those episodes. The thresholds are decision boundaries, not observed class counts.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig24_score_distribution.pdf}
+\caption{Distribution of fused anomaly scores stored for anomaly\_clip.mp4, with the 0.40 and 0.75 decision boundaries.}
+\label{fig:14}
+\end{figure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig25_score_over_time.pdf}
+\caption{Per-frame maximum and mean fused anomaly score for anomaly\_clip.mp4 with decision boundaries.}
+\label{fig:15}
+\end{figure}
+
+Scene calibration is illustrated in Figs. 16 and 17 using the stored calibration snapshot and 328 positive speed samples from the live session record. The learned percentiles are p10 = 0.9 px/s, p50 = 15.0 px/s and p90 = 101.1 px/s, with mean 42.3 px/s and standard deviation 82.2 px/s. The distribution is strongly right-skewed, which is why the fast-envelope rule compares speed with p90 instead of using a symmetric z-score. The dominant direction is W with a share of 22.6 percent; the remaining octants range from 3.7 percent (SW) to 14.9 percent (NW). The flow share of 22.6 percent is below the 0.30 threshold used by the direction rule, so the system correctly avoids asserting a strong dominant flow in a scene with mixed movement.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig26_scene_speed.pdf}
+\caption{Scene speed statistics from the stored live session: (a) observed speed distribution and (b) learned p10, p50 and p90 percentiles.}
+\label{fig:16}
+\end{figure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig27_direction_flow.pdf}
+\caption{Eight-octant direction histogram learned by online scene calibration.}
+\label{fig:17}
+\end{figure}
+
+Fig. 18 plots the recorded trajectory points of the live session, which contains 31 track identities and 373 stored points over 1280x720 pixel space. Several tracks are short fragments, while others cross a substantial part of the frame. This visualisation is useful for checking continuity and fragmentation, but it also exposes a limitation: without a homography, pixel trajectories cannot be converted to real-world distances. Fig. 19 compares the mean channel scores over time for anomaly\_clip.mp4. The rule channel stays near 1.0 for most frames, the Isolation Forest channel contributes a variable 0.2-0.6, the scene-relative channel is mostly zero with brief contributions near 0.13, and the fused score tracks the weighted combination between roughly 0.4 and 0.65. The scene channel is sparse because calibration was not ready at the start and the synthetic clip has a weak dominant flow.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig28_trajectories.pdf}
+\caption{Recorded trajectories for the stored live session, plotted in image coordinates with the origin at the top left.}
+\label{fig:18}
+\end{figure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig29_channel_comparison.pdf}
+\caption{Mean rule, Isolation Forest, scene-relative and fused scores over the frames of anomaly\_clip.mp4.}
+\label{fig:19}
+\end{figure}
+
+Fig. 20 summarises elevated events per track for anomaly\_clip.mp4. Track 0 produced 405 events (393 Suspicious, 12 Irregular), track 1 produced 406 events (all Suspicious), track 2 produced 46 events (45 Suspicious, 1 Irregular) and track 3 produced 174 events (149 Suspicious, 25 Irregular). The concentration on track 1 and track 0 reflects how those synthetic objects move; it is not a statement about real pedestrian behaviour. For interpretation, the total is consistent with the 1,031 elevated rows in the session.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig30_track_events.pdf}
+\caption{Stored elevated events per track for anomaly\_clip.mp4, split into Suspicious and Irregular.}
+\label{fig:20}
+\end{figure}
+
+The overall result is modest but clear. Throughput is adequate for near-real-time CPU processing on the measured host at about 12.5 YOLO inference FPS, and the classical synthetic route reaches 22.6-26.0 processed FPS. The system maintains tracks, learns a scene baseline, produces three channel scores, explains them and persists the result. The measurements do not show that the detector or anomaly logic generalises to real CCTV. Claims of superiority over the methods in Table I would require a common labelled dataset, the same frame preprocessing and a fair protocol; none of these exists yet. Table VII gives a qualitative comparison of evaluation aspects.
+\begin{table*}[!t]
+\centering
+\caption{EXISTING APPROACHES VERSUS NEURAL COMMAND: QUALITATIVE COMPARISON}
+\label{tab:7}
+\fontsize{7.0}{8.7}\selectfont
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.192\textwidth}>{\raggedright\arraybackslash}p{0.355\textwidth}>{\raggedright\arraybackslash}p{0.413\textwidth}}
+\toprule
+\textbf{Evaluation Aspect} & \textbf{Existing Approaches} & \textbf{NEURAL COMMAND} \\
+\midrule
+Detection input & Motion blobs; handcrafted or task-trained detectors & Pretrained YOLOv4-tiny; HSV/contour fallback; KNN motion for live paths \\
+Object tracking & Often external to the anomaly method (SORT, DeepSORT) & Kalman and Hungarian with two-stage association and HSV Re-ID \\
+Scene adaptation & Fixed thresholds or implicit in training data & Online per-run speed percentiles and 8-octant flow; no training \\
+Anomaly scoring & Thresholds, reconstruction or prediction error, latent scores & Rule, online Isolation Forest and scene-relative weighted fusion \\
+Explainability & Limited; error maps or frame-level scores & Named rule signals, measurements, channel notes and alert episodes \\
+Human review & Generally outside the scope of the method & Review states, audit trail and evidence records in the console \\
+Evaluation evidence & Study-specific benchmarks on their own datasets & Processing and software tests measured; labelled accuracy not yet measured \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}{\fontsize{6.2}{7.4}\selectfont\itshape Qualitative comparison. Datasets, hardware and protocols differ across studies; no accuracy superiority is claimed.}
+\end{table*}
+\subsection{Interface and Evidence Walkthrough}
+
+The following figures are authentic captures of the NEURAL COMMAND console. They were not generated or edited for this paper. Each capture comes from the repository's own QA and review artifacts, and the exact source path and dimensions are listed in the screenshot inventory file of the research evidence folder. The screens show the anomaly\_clip.mp4 demonstration run and related QA sessions; they are interface evidence, not accuracy evidence.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig11_dashboard.png}
+\caption{Command Overview dashboard for anomaly\_clip.mp4: 4 tracked objects, 1,060 observations, 1,031 elevated rows and the Normal/Suspicious/Irregular summary.}
+\label{fig:21}
+\end{figure}
+
+Fig. 21 shows the Command Overview. It identifies the source (samples/anomaly\_clip.mp4, 1280x720 at 30 fps), the processed frame count (420), the object count (4), the observation count (1,060) and the level mix (29 Normal, 993 Suspicious, 38 Irregular). The page also shows runtime readiness and operational counters. This is the main entry point for a reviewer who wants to know what a session contains before opening individual tracks.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig12_video_studio.png}
+\caption{Video Studio after an uploaded-video analysis, showing source selection, job state and the handoff to session results.}
+\label{fig:22}
+\end{figure}
+
+Fig. 22 shows Video Studio, where a user selects a sample or uploads a video. The page validates the file, starts a bounded background job, reports progress and opens the completed session. The sample route and the upload route share the same validation and persistence layer, which is why the dashboard, track explorer and anomaly views work identically for both.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig13_annotated_frame.png}
+\caption{Annotated frame 414 of anomaly\_clip.mp4: bounding boxes, track identifiers, speeds, tracks, classification labels and calibration badge.}
+\label{fig:23}
+\end{figure}
+
+Fig. 23 demonstrates the annotated output. Boxes are drawn around the detected colour shapes, with track identifiers, speed in pixels per second, short trail lines and a level label. A calibration badge shows whether the scene baseline was ready at that frame. This overlay is produced by the pipeline; it is not a separately edited illustration.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig14_tracking_movement.png}
+\caption{Track Explorer movement view with trajectory, speed and heading over time, telemetry and frame evidence.}
+\label{fig:24}
+\end{figure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig15_anomaly_center.png}
+\caption{Anomaly Center for anomaly\_clip.mp4: summary counters, mean and peak fused score, level playbook and objects behind the events.}
+\label{fig:25}
+\end{figure}
+
+Figs. 24 and 25 show tracking and anomaly review. The Track Explorer presents the trajectory, movement plots and telemetry of one identity; the Anomaly Center summarises the run with observations, elevated events, affected objects, mean fused score 0.56 and peak fused score 0.86. Its level playbook states the exact thresholds used by the code. The figures show how an analyst moves from a session summary to one object and then to the frames that caused its score.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig16_scene_intelligence.png}
+\caption{Scene Intelligence page showing the selected run, scene-relative deviation and elevated event list.}
+\label{fig:26}
+\end{figure}
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig17_track_explorer.png}
+\caption{Track Explorer with an Irregular track selected, showing identity, speed, evidence and related objects.}
+\label{fig:27}
+\end{figure}
+
+Fig. 26 shows the Scene Intelligence surface, which connects the learned scene baseline with the objects and elevated events that deviate from it. Fig. 27 shows a selected Irregular track with its identity, speed, evidence and related objects. Together they illustrate the intended review loop: inspect the scene baseline, select an object, then read the evidence that caused its level.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig18_event_evidence.png}
+\caption{Anomaly event evidence card: fused score 0.91, Irregular classification, track T14 and channel explanation.}
+\label{fig:28}
+\end{figure}
+
+Fig. 28 is an evidence card for an Irregular event. It shows the fused score 0.91, the classification, the track and the contributing channel values. The card uses the same stored evidence record that the API returns, so the explanation shown to the reviewer is the explanation written by the pipeline.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig19_evaluation.png}
+\caption{Evaluation and Reports interface in its no-dataset state; real-world accuracy is not claimed.}
+\label{fig:29}
+\end{figure}
+
+Fig. 29 shows Evaluation and Reports without a labelled dataset. The interface exposes the evaluation workflow but does not display invented metrics. This is the correct behaviour until real ground truth is supplied: the project treats accuracy as NOT YET MEASURED.
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\columnwidth]{fig20_overview_alerts.png}
+\caption{Operational overview showing tracked objects, unusual tracks, alerts and the current engine state.}
+\label{fig:30}
+\end{figure}
+
+Fig. 30 shows the operational overview with alert counters and current engine state. These counters are analytical aids for the operator. They summarise stored records and do not imply that an alert is proof of misconduct. A reviewer can open the alert, read its evidence, and record a review decision.
+
+The screenshot collection shows that the analytical claims in Section III are reachable from the user interface. It does not measure model quality. A visual check of the console is not a substitute for labelled accuracy evaluation, and the two forms of evidence should remain separate.
+\section{Conclusion And Future Work}
+
+This paper described NEURAL COMMAND, an integrated surveillance video-analysis system for irregular object tracking and scene-aware anomaly review. The implementation processes recorded video, uploaded video and supported live streams. It detects objects with pretrained YOLOv4-tiny COCO weights through OpenCV DNN, with HSV colour and contour detection for synthetic and fallback use and KNN foreground candidates on live paths. A constant-velocity Kalman filter and Hungarian assignment maintain object identities with a 12-bin HSV appearance descriptor for short-gap recovery. Movement features describe speed, direction, acceleration, heading change and trajectory shape. Online calibration learns scene speed percentiles and an eight-octant direction distribution. Interpretable rules, an online Isolation Forest and scene-relative scoring are combined into one bounded anomaly score with Normal, Suspicious and Irregular bands. Results, evidence, zone events and review states are persisted in SQLite and presented through a FastAPI service and a React console.
+
+The system is original in its combination and engineering rather than in individual mathematical components. It reuses established algorithms, states their limits, and adds scene-relative calibration, transparent multi-channel fusion and an evidence workflow that are directly tied to the implementation. Measured on a two-core CPU environment, the pretrained detector reached 12.47 inference frames per second at 512 input on 1280x720 frames, and the synthetic colour/contour clips were processed at 26.02 and 22.58 frames per second. Software verification passed 477 backend tests, 212 frontend tests, TypeScript type checking, the production build and the local deployment and restart checks. These numbers describe throughput and software correctness. They are not accuracy results.
+
+The main limitation is empirical. Real-world detection, tracking and anomaly accuracy has not yet been measured because a labelled CCTV ground-truth dataset is not currently available. The project includes an annotation guide, a dataset manifest schema and an evaluation layer for detection, tracking and anomaly metrics, but the framework is ready rather than validated. The anomaly outputs are review signals, not proof of criminal activity or human intent. The system performs no face recognition, weapon detection or role-based authorization.
+\subsection{Future Work}
+
+The next step is evaluation rather than more features. Work should proceed in the following order:
+\begin{itemize}
+\item Collect lawfully obtained, labelled real CCTV clips with a documented annotation protocol and report detection, tracking and anomaly metrics separately on an independent test split.
+\item Benchmark detection and tracking accuracy with precision, recall, F1, mAP, IDF1 and HOTA, and report the exact hardware, input size and thresholds.
+\item Replace the handcrafted HSV appearance descriptor with a learned re-identification embedding and evaluate identity switches under occlusion.
+\item Improve small-object detection through a larger or CCTV-adapted detector and measure the accuracy and latency trade-off honestly.
+\item Make colour and illumination handling adaptive, or move synthetic/fallback detection to a learned model that is evaluated on real footage.
+\item Extend scene calibration to camera-level reuse, homography or metric calibration, and test how quickly a baseline transfers between views.
+\item Evaluate temporal deep anomaly models such as autoencoders, future-frame prediction and scene-conditioned prediction under the same labelled protocol used for this baseline.
+\item Measure GPU and edge hardware acceleration, multi-camera scaling, larger storage backends and longer-duration deployment with retention and backup policies.
+\item Conduct user studies with operators to test whether the evidence and review workflow improves review time and trust without increasing false alarms.
+\end{itemize}
+
+These are future possibilities, not implemented features. Until the labelled evaluation is complete, NEURAL COMMAND should be presented as a working, explainable surveillance analytics baseline with measured processing performance and unmeasured real-world accuracy.
+
+\begin{thebibliography}{23}
+\bibitem{r1}
+C. Stauffer and W. E. L. Grimson, "Adaptive background mixture models for real-time tracking," in Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR), vol. 2, 1999, pp. 246-252, doi: 10.1109/CVPR.1999.784637.
+\bibitem{r2}
+P. Viola and M. Jones, "Rapid object detection using a boosted cascade of simple features," in Proc. IEEE Computer Society Conf. Computer Vision and Pattern Recognition (CVPR), vol. 1, 2001, pp. 511-518, doi: 10.1109/CVPR.2001.990517.
+\bibitem{r3}
+J. Redmon, S. Divvala, R. Girshick, and A. Farhadi, "You only look once: Unified, real-time object detection," in Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR), 2016, pp. 779-788, doi: 10.1109/CVPR.2016.91.
+\bibitem{r4}
+J. Redmon and A. Farhadi, "YOLO9000: Better, faster, stronger," in Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR), 2017, pp. 7263-7271, doi: 10.1109/CVPR.2017.690.
+\bibitem{r5}
+A. Bochkovskiy, C.-Y. Wang, and H.-Y. M. Liao, "YOLOv4: Optimal speed and accuracy of object detection," arXiv:2004.10934, 2020, doi: 10.48550/arXiv.2004.10934.
+\bibitem{r6}
+T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Dollar, and C. L. Zitnick, "Microsoft COCO: Common objects in context," in Computer Vision - ECCV 2014, LNCS 8693, 2014, pp. 740-755, doi: 10.1007/978-3-319-10602-1\_48.
+\bibitem{r7}
+A. Bewley, Z. Ge, L. Ott, F. Ramos, and B. Upcroft, "Simple online and realtime tracking," in Proc. IEEE Int. Conf. Image Processing (ICIP), 2016, pp. 3464-3468, doi: 10.1109/ICIP.2016.7533003.
+\bibitem{r8}
+N. Wojke, A. Bewley, and D. Paulus, "Simple online and realtime tracking with a deep association metric," in Proc. IEEE Int. Conf. Image Processing (ICIP), 2017, pp. 3645-3649, doi: 10.1109/ICIP.2017.8296962.
+\bibitem{r9}
+Y. Zhang, P. Sun, Y. Jiang, D. Yu, F. Weng, Z. Yuan, P. Luo, W. Liu, and X. Wang, "ByteTrack: Multi-object tracking by associating every detection box," in Computer Vision - ECCV 2022, LNCS 13682, 2022, pp. 1-21, doi: 10.1007/978-3-031-20047-2\_1.
+\bibitem{r10}
+F. T. Liu, K. M. Ting, and Z.-H. Zhou, "Isolation forest," in Proc. 2008 Eighth IEEE Int. Conf. Data Mining (ICDM), 2008, pp. 413-422, doi: 10.1109/ICDM.2008.17.
+\bibitem{r11}
+Q. Sun and Y. Yang, "Unsupervised video anomaly detection based on multi-timescale trajectory prediction," Computer Vision and Image Understanding, vol. 227, Art. no. 103615, 2023, doi: 10.1016/j.cviu.2022.103615.
+\bibitem{r12}
+M. Hasan, J. Choi, J. Neumann, A. K. Roy-Chowdhury, and L. S. Davis, "Learning temporal regularity in video sequences," in Proc. IEEE Conf. Computer Vision and Pattern Recognition (CVPR), 2016, pp. 733-742, doi: 10.1109/CVPR.2016.86.
+\bibitem{r13}
+W. Liu, W. Luo, D. Lian, and S. Gao, "Future frame prediction for anomaly detection - A new baseline," in Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR), 2018, pp. 6536-6545, doi: 10.1109/CVPR.2018.00684.
+\bibitem{r14}
+W. Sultani, C. Chen, and M. Shah, "Real-world anomaly detection in surveillance videos," in Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR), 2018, pp. 6479-6488, doi: 10.1109/CVPR.2018.00678.
+\bibitem{r15}
+S. Sun and X. Gong, "Hierarchical semantic contrast for scene-aware video anomaly detection," in Proc. IEEE/CVF Conf. Computer Vision and Pattern Recognition (CVPR), 2023, pp. 22846-22856, doi: 10.1109/CVPR52729.2023.02188.
+\bibitem{r16}
+C. Cao, H. Zhang, Y. Lu, P. Wang, and Y. Zhang, "Scene-dependent prediction in latent space for video anomaly detection and anticipation," IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 47, no. 1, pp. 224-239, Jan. 2025, doi: 10.1109/TPAMI.2024.3461718.
+\bibitem{r17}
+A. Adadi and M. Berrada, "Peeking inside the black-box: A survey on explainable artificial intelligence (XAI)," IEEE Access, vol. 6, pp. 52138-52160, 2018, doi: 10.1109/ACCESS.2018.2870052.
+\bibitem{r18}
+E. Ristani, F. Solera, R. Zou, R. Cucchiara, and C. Tomasi, "Performance measures and a data set for multi-target, multi-camera tracking," in Computer Vision - ECCV 2016 Workshops, LNCS 9914, 2016, pp. 17-35, doi: 10.1007/978-3-319-48881-3\_2.
+\bibitem{r19}
+J. Luiten, A. Osep, P. Dendorfer, P. Torr, A. Geiger, L. Leal-Taixe, and B. Leibe, "HOTA: A higher order metric for evaluating multi-object tracking," International Journal of Computer Vision, vol. 129, no. 2, pp. 548-578, 2021, doi: 10.1007/s11263-020-01375-2.
+\bibitem{r20}
+G. Bradski, "The OpenCV library," Dr. Dobb's Journal of Software Tools, vol. 25, no. 11, pp. 120-125, Nov. 2000.
+\bibitem{r21}
+R. E. Kalman, "A new approach to linear filtering and prediction problems," Journal of Basic Engineering, vol. 82, no. 1, pp. 35-45, 1960, doi: 10.1115/1.3662552.
+\bibitem{r22}
+H. W. Kuhn, "The Hungarian method for the assignment problem," Naval Research Logistics Quarterly, vol. 2, nos. 1-2, pp. 83-97, 1955, doi: 10.1002/nav.3800020109.
+\bibitem{r23}
+F. Pedregosa et al., "Scikit-learn: Machine learning in Python," Journal of Machine Learning Research, vol. 12, no. 85, pp. 2825-2830, 2011.
+\end{thebibliography}
+\end{document}
